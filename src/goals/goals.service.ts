@@ -6,7 +6,6 @@ import {
   NotFoundException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import type { MessageEvent } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { LlmRouterService } from '../llm/llm-router.service.js';
 import { LlmTaskType } from '../llm/llm-task-type.enum.js';
@@ -186,15 +185,14 @@ export class GoalsService {
   // ── AI Breakdown (SSE) ────────────────────────────────────────────────────
 
   /**
-   * AsyncGenerator that streams LLM tokens then emits a final 'done' event
-   * with the persisted phases JSON.
-   *
-   * Wire into an @Sse() controller endpoint and wrap in Observable.
+   * AsyncGenerator that yields plain SSE payload objects.
+   * { type: 'token', text } — live token
+   * { type: 'done', phases } — final persisted plan
    */
   async *streamBreakdown(
     userId: string,
     goalId: string,
-  ): AsyncGenerator<MessageEvent, void, unknown> {
+  ): AsyncGenerator<Record<string, unknown>, void, unknown> {
     const goal = await this.findOne(userId, goalId);
 
     const today = new Date();
@@ -223,7 +221,7 @@ export class GoalsService {
       userMessage,
     })) {
       tokens.push(token);
-      yield { data: { type: 'token', text: token } } as MessageEvent;
+      yield { type: 'token', text: token };
     }
 
     // Parse the JSON plan from the accumulated response
@@ -234,9 +232,7 @@ export class GoalsService {
     const savedPhases = await this.savePlan(goalId, plan);
 
     // Emit final done event with the saved plan
-    yield {
-      data: { type: 'done', phases: savedPhases },
-    } as MessageEvent;
+    yield { type: 'done', phases: savedPhases };
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────

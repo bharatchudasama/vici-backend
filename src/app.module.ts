@@ -20,7 +20,7 @@ import { GoalsModule } from './goals/goals.module.js';
     // ── Static demo UI: serves public/index.html at GET / ─────────────
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'public'),
-      exclude: ['/api/(.*)'],
+      exclude: ['/api/{*path}'],
     }),
 
     // ── Infrastructure modules ────────────────────────────────────────

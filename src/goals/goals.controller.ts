@@ -8,12 +8,11 @@ import {
   Param,
   ParseUUIDPipe,
   UseGuards,
-  Sse,
   HttpCode,
   HttpStatus,
-  type MessageEvent,
+  Res,
 } from '@nestjs/common';
-import { Observable } from 'rxjs';
+import type { Response } from 'express';
 import { GoalsService } from './goals.service.js';
 import { CreateGoalDto } from './dto/create-goal.dto.js';
 import { UpdateGoalDto } from './dto/update-goal.dto.js';
@@ -26,24 +25,59 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
 export class GoalsController {
   constructor(private readonly goalsService: GoalsService) {}
 
-  /** POST /api/v1/goals
-   *  Validates clarity + feasibility, infers domain, enforces quota, saves goal.
-   *  Returns 400 with clarification options if goal is vague or infeasible.
-   *  Returns 403 if user exceeds active goal quota.
-   */
+  /** POST /api/v1/goals */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateGoalDto) {
     return this.goalsService.create(user, dto);
   }
 
-  /** GET /api/v1/goals — list all goals for authenticated user. */
+  /** GET /api/v1/goals */
   @Get()
   findAll(@CurrentUser() user: AuthUser) {
     return this.goalsService.findAll(user.id);
   }
 
-  /** GET /api/v1/goals/:id — get goal detail with phases + milestones. */
+  /**
+   * GET /api/v1/goals/:id/breakdown  (Server-Sent Events)
+   *
+   * Must be declared BEFORE the generic :id route so NestJS
+   * doesn't treat "breakdown" as a UUID.
+   *
+   * Streams two event types:
+   *   data: {"type":"token","text":"..."}   — live LLM tokens
+   *   data: {"type":"done","phases":[...]}  — final persisted plan
+   *   data: {"type":"error","message":"..."} — on failure
+   */
+  @Get(':id/breakdown')
+  async breakdown(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache,no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const send = (payload: Record<string, unknown>): void => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      for await (const payload of this.goalsService.streamBreakdown(user.id, id)) {
+        send(payload);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      send({ type: 'error', message });
+    }
+
+    res.end();
+  }
+
+  /** GET /api/v1/goals/:id */
   @Get(':id')
   findOne(
     @CurrentUser() user: AuthUser,
@@ -70,35 +104,5 @@ export class GoalsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.goalsService.archive(user.id, id);
-  }
-
-  /**
-   * GET /api/v1/goals/:id/breakdown  (Server-Sent Events)
-   *
-   * Streams two event types:
-   *   { type: 'token', text: '...' }  — live LLM tokens (conversational summary)
-   *   { type: 'done',  phases: [...] } — final saved phases + milestones JSON
-   *
-   * Client usage:
-   *   const es = new EventSource('/api/v1/goals/<id>/breakdown');
-   *   es.onmessage = e => { const d = JSON.parse(e.data); ... };
-   */
-  @Sse(':id/breakdown')
-  streamBreakdown(
-    @CurrentUser() user: AuthUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Observable<MessageEvent> {
-    return new Observable<MessageEvent>((subscriber) => {
-      void (async () => {
-        try {
-          for await (const event of this.goalsService.streamBreakdown(user.id, id)) {
-            subscriber.next(event);
-          }
-          subscriber.complete();
-        } catch (err) {
-          subscriber.error(err);
-        }
-      })();
-    });
   }
 }

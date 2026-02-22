@@ -290,6 +290,8 @@
             } else if (ev.type === 'done') {
               panel.textContent += '\n\n✅ BREAKDOWN COMPLETE\n';
               log({ phases: ev.phases });
+            } else if (ev.type === 'error') {
+              panel.textContent += `\n❌ Error: ${ev.message}`;
             }
           } catch { /* ignore malformed event */ }
         }

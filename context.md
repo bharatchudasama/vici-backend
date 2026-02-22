@@ -7,7 +7,7 @@
 * **Active Sprint:** Sprint 2
 * **Active Day:** Day 6-7 (Sprint 1 COMPLETE)
 * **Current Task:** Memory Integration — Mem0 SDK, memory_requests migration, /api/v1/memory endpoints
-* **Blockers/Errors:** None.
+* **Blockers/Errors:** None. (Fixed: RLS policy gap on goal_phases/milestones, path-to-regexp v8 pattern, SSE silent error swallowing)
 * **Last Updated:** 2026-02-23
 
 ## **✅ Completed Milestones**
@@ -56,6 +56,7 @@
 | `public/index.html` | Demo UI — auth + CRUD + SSE test |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
 | `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
+| `supabase/migrations/20260223000003_fix_rls_policies.sql` | service_role bypass policies + user INSERT/UPDATE policies for goal_phases, milestones |
 
 ## **🔑 Environment Variables Map**
 
@@ -96,6 +97,7 @@ RESEND_API_KEY=
 
 * [x] users, user_profiles, public_profiles (`20260223000001_init_users.sql`)
 * [x] user_goals, goal_phases, milestones (`20260223000002_init_goals.sql`)
+* [x] RLS policy fix — service_role bypass + INSERT/UPDATE policies (`20260223000003_fix_rls_policies.sql`)
 * [ ] memory_requests
 * [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
