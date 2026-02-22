@@ -1,0 +1,72 @@
+# **VICI 20-Day MVP Implementation Plan**
+
+**Goal:** Ship working v0 in 20 days on Railway, 100% prepped for zero-downtime AWS ECS migration.  
+**Legend:** [ ] Pending | [~] In Progress/Blocked | [x] Completed
+
+## **🏃 Sprint 1: Foundation (Days 1-5)**
+
+* Objective: Auth + Database + Basic Goal CRUD + Docker Pipeline*
+
+* [ ] **Day 1-2: Core Infrastructure & Dockerization**  
+  * [ ] Initialize NestJS project with strict TypeScript settings.  
+  * [ ] Write a production-grade multi-stage Dockerfile (optimized for Railway and AWS ECS).  
+  * [ ] Write docker-compose.yml for local development (Supabase + Redis).  
+  * [ ] Initialize Supabase CLI.  
+* [ ] **Day 3-5: Data Models & API (Ref: Constitution Sec 1.1 - 1.4)**  
+  * [ ] DB Migrations: users, user_profiles (SQL via Supabase CLI).  
+  * [ ] DB Migrations: user_goals, goal_phases, milestones.  
+  * [ ] Implement Supabase Auth JWT Validation Middleware/Guard.  
+  * [ ] Implement Goal CRUD REST Endpoints (GET, POST, PATCH, DELETE).  
+  * [ ] Implement AI Goal Breakdown logic (Anthropic API -> JSON -> GoalPhase[]).
+
+## **🧠 Sprint 2: Intelligence Layer (Days 6-10)**
+
+* Objective: Persistent Memory + Personalization + Reshuffling Engine*
+
+* [ ] **Day 6-7: Memory Integration (Ref: Constitution Sec 2.2)**  
+  * [ ] DB Migration: memory_requests.  
+  * [ ] Integrate mem0 SDK.  
+  * [ ] Implement /api/v1/memory endpoints (Add, Search, Delete).  
+* [ ] **Day 8-9: Personalization Engine (Ref: Constitution Sec 3.3)**  
+  * [ ] Create SystemPromptBuilder service to inject Profile + Memory context.  
+  * [ ] Implement personalized LLM response generation wrapper.  
+* [ ] **Day 10: Adaptive Reshuffling (Ref: Constitution Sec 1.5)**  
+  * [ ] Implement stagnation detection (Upstash/BullMQ stateless cron).  
+  * [ ] Build Context-Aware Reshuffling LLM prompt logic (energy, calendar constraints).  
+  * [ ] Implement /api/v1/goals/:id/reshuffle endpoint.
+
+## **🤝 Sprint 3: Community & Agentic MVP (Days 11-15)**
+
+* Objective: Matching Algorithm + Agentic Email/Doc Generation*
+
+* [ ] **Day 11-12: Community Matching (Ref: Constitution Sec 4.2)**  
+  * [ ] DB Migration: matches.  
+  * [ ] Implement matching algorithm via SQL (Domain match + stage difference).  
+  * [ ] Implement /api/v1/matches endpoints.  
+* [ ] **Day 13: Cohorts & Circles (Ref: Constitution Sec 4.3 - 4.4)**  
+  * [ ] DB Migrations: cohorts, cohort_members, circles, circle_members, circle_messages.  
+  * [ ] Implement Cohort and Circle CRUD.  
+* [ ] **Day 14-15: Agentic Execution (Ref: Constitution Sec 5)**  
+  * [ ] DB Migrations: agentic_tasks, agentic_permissions.  
+  * [ ] Integrate Resend SDK for Agentic Email capabilities.  
+  * [ ] Implement stateless Document creation (LLM -> Stream to Supabase Storage).
+
+## **🚀 Sprint 4: Polish + Deploy + IaC (Days 16-20)**
+
+* Objective: Analytics + Railway Launch + AWS ECS Prep*
+
+* [ ] **Day 16-17: Analytics (Ref: Constitution Sec 6)**  
+  * [ ] DB Migration: daily_analytics.  
+  * [ ] Implement Growth Score calculation logic.  
+  * [ ] Implement /api/v1/analytics/growth endpoints.  
+* [ ] **Day 18: Operational Readiness**  
+  * [ ] Implement /health endpoint (Required for Railway routing and AWS ALB).  
+  * [ ] DB Migration: notifications.  
+  * [ ] Implement internal notification tracking service.  
+* [ ] **Day 19: AWS Infrastructure as Code (Phase 2 Prep)**  
+  * [ ] Generate /terraform directory.  
+  * [ ] Write Terraform configurations for: AWS VPC, ECS Fargate Cluster, Task Definitions, ALB, and ECR. *(Do NOT apply)*.  
+* [ ] **Day 20: Production Deploy (Phase 1)**  
+  * [ ] Final code polish and tsc strict checks.  
+  * [ ] Deploy Dockerfile to Railway via GitHub integration.  
+  * [ ] Configure Supabase production connection pooling URL (Supavisor).
