@@ -5,208 +5,173 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VICI — Dev Test Harness</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #0a0a0f;
-      color: #e2e8f0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      padding: 24px 32px;
-      border-bottom: 1px solid #1e293b;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    header h1 { font-size: 1.5rem; font-weight: 700; color: #a78bfa; }
-    header span { font-size: 0.8rem; color: #64748b; background: #1e293b; padding: 2px 8px; border-radius: 4px; }
-    main { flex: 1; padding: 32px; max-width: 960px; width: 100%; margin: 0 auto; }
-    h2 { font-size: 1rem; font-weight: 600; color: #94a3b8; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.05em; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-bottom: 40px; }
-    .card {
-      background: #111827;
-      border: 1px solid #1e293b;
-      border-radius: 12px;
-      padding: 20px;
-    }
-    .card h3 { font-size: 0.9rem; font-weight: 600; margin-bottom: 8px; }
-    .card p { font-size: 0.8rem; color: #64748b; margin-bottom: 16px; line-height: 1.5; }
-    button {
-      width: 100%;
-      padding: 10px 16px;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: opacity 0.15s;
-    }
-    button:hover { opacity: 0.85; }
-    button.primary { background: #7c3aed; color: #fff; }
-    button.secondary { background: #1e293b; color: #94a3b8; }
-    button.danger { background: #7f1d1d; color: #fca5a5; }
-    .result {
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 8px;
-      padding: 16px;
-      font-family: 'Courier New', monospace;
-      font-size: 0.8rem;
-      color: #4ade80;
-      min-height: 80px;
-      white-space: pre-wrap;
-      word-break: break-all;
-      margin-top: 16px;
-    }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-    .dot-green { background: #4ade80; }
-    .dot-red { background: #f87171; }
-    .dot-yellow { background: #fbbf24; animation: pulse 1s infinite; }
-    @keyframes pulse { 0%,100%{ opacity:1 } 50%{ opacity:0.4 } }
-    footer { padding: 16px 32px; border-top: 1px solid #1e293b; font-size: 0.75rem; color: #334155; text-align: center; }
-    input, textarea {
-      width: 100%;
-      padding: 8px 12px;
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 6px;
-      color: #e2e8f0;
-      font-size: 0.85rem;
-      margin-bottom: 8px;
-    }
-    input:focus, textarea:focus { outline: none; border-color: #7c3aed; }
-    label { font-size: 0.75rem; color: #64748b; display: block; margin-bottom: 4px; }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0a0a0f;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column}
+    header{padding:20px 28px;border-bottom:1px solid #1e293b;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    header h1{font-size:1.4rem;font-weight:700;color:#a78bfa}
+    .badge{font-size:0.72rem;color:#64748b;background:#1e293b;padding:2px 8px;border-radius:4px}
+    #api-status{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:0.8rem}
+    .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+    .dot-green{background:#4ade80}.dot-red{background:#f87171}.dot-yellow{background:#fbbf24;animation:pulse 1s infinite}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+    main{flex:1;padding:24px 28px;max-width:1100px;width:100%;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+    @media(max-width:700px){main{grid-template-columns:1fr}}
+    section{background:#111827;border:1px solid #1e293b;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:10px}
+    section h2{font-size:0.8rem;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.06em;padding-bottom:8px;border-bottom:1px solid #1e293b}
+    label{font-size:0.73rem;color:#64748b;display:block;margin-bottom:3px}
+    input,textarea,select{width:100%;padding:8px 10px;background:#0f172a;border:1px solid #1e293b;border-radius:6px;color:#e2e8f0;font-size:0.82rem;margin-bottom:6px}
+    input:focus,textarea:focus{outline:none;border-color:#7c3aed}
+    textarea{resize:vertical;min-height:60px;font-family:inherit}
+    button{padding:9px 14px;border:none;border-radius:7px;font-size:0.82rem;font-weight:600;cursor:pointer;transition:opacity .15s;margin-top:4px;width:100%}
+    button:hover{opacity:0.85}
+    button.primary{background:#7c3aed;color:#fff}
+    button.secondary{background:#1e293b;color:#94a3b8}
+    button.danger{background:#7f1d1d;color:#fca5a5}
+    .result-panel{grid-column:1/-1;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:20px}
+    .result-panel h2{font-size:0.8rem;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:12px}
+    #result{font-family:'Courier New',monospace;font-size:0.78rem;color:#4ade80;white-space:pre-wrap;word-break:break-all;min-height:120px;max-height:420px;overflow-y:auto}
+    #sse-panel{font-family:'Courier New',monospace;font-size:0.78rem;color:#93c5fd;white-space:pre-wrap;word-break:break-all;min-height:100px;max-height:320px;overflow-y:auto;background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:14px;margin-top:8px}
+    .jwt-bar{font-size:0.73rem;color:#64748b;background:#0f172a;padding:6px 10px;border-radius:6px;border:1px solid #1e293b;word-break:break-all;max-height:48px;overflow:hidden;cursor:pointer}
+    footer{padding:12px 28px;border-top:1px solid #1e293b;font-size:0.72rem;color:#334155;text-align:center}
   </style>
 </head>
 <body>
 
 <header>
   <h1>VICI</h1>
-  <span>Dev Test Harness · Sprint 1</span>
-  <span id="api-status" style="margin-left:auto">
-    <span class="status-dot dot-yellow" id="status-dot"></span>
+  <span class="badge">Sprint 1 · Day 3-5 · Dev Harness</span>
+  <div id="api-status">
+    <span class="dot dot-yellow" id="status-dot"></span>
     <span id="status-text">Checking...</span>
-  </span>
+  </div>
 </header>
 
 <main>
 
-  <!-- ── Health Check ───────────────────────────────────────────────── -->
-  <h2>Infrastructure</h2>
-  <div class="grid">
-    <div class="card">
-      <h3>Health Check</h3>
-      <p>Verifies the API is running and returns uptime + version.</p>
-      <button class="primary" onclick="testHealth()">GET /health</button>
-    </div>
-  </div>
+  <!-- ── Auth: Register ──────────────────────────────────────────── -->
+  <section>
+    <h2>Register</h2>
+    <label>Name</label>
+    <input id="reg-name" placeholder="Jane Smith" />
+    <label>Email</label>
+    <input type="email" id="reg-email" placeholder="jane@example.com" />
+    <label>Password (min 8 chars)</label>
+    <input type="password" id="reg-password" placeholder="••••••••" />
+    <button class="primary" onclick="register()">POST /api/v1/auth/register</button>
+  </section>
 
-  <!-- ── Auth (Day 3-5) ─────────────────────────────────────────────── -->
-  <h2>Authentication — Day 3-5</h2>
-  <div class="grid">
-    <div class="card">
-      <h3>Register</h3>
-      <p>Create a new VICI account via Supabase Auth.</p>
-      <label>Email</label>
-      <input type="email" id="reg-email" placeholder="user@example.com" />
-      <label>Password</label>
-      <input type="password" id="reg-password" placeholder="••••••••" />
-      <button class="primary" onclick="register()">POST /api/v1/auth/register</button>
-    </div>
-    <div class="card">
-      <h3>Login</h3>
-      <p>Exchange credentials for a JWT access token.</p>
-      <label>Email</label>
-      <input type="email" id="login-email" placeholder="user@example.com" />
-      <label>Password</label>
-      <input type="password" id="login-password" placeholder="••••••••" />
-      <button class="primary" onclick="login()">POST /api/v1/auth/login</button>
-    </div>
-    <div class="card">
-      <h3>Get Me</h3>
-      <p>Retrieve authenticated user profile using stored JWT.</p>
-      <button class="secondary" onclick="getMe()">GET /api/v1/auth/me</button>
-    </div>
-  </div>
+  <!-- ── Auth: Login ─────────────────────────────────────────────── -->
+  <section>
+    <h2>Login</h2>
+    <label>Email</label>
+    <input type="email" id="login-email" placeholder="jane@example.com" />
+    <label>Password</label>
+    <input type="password" id="login-password" placeholder="••••••••" />
+    <button class="primary" onclick="login()">POST /api/v1/auth/login</button>
+    <button class="secondary" onclick="getMe()">GET /api/v1/auth/me</button>
+    <label style="margin-top:6px">Stored JWT (click to copy)</label>
+    <div class="jwt-bar" id="jwt-display" onclick="copyJwt()" title="Click to copy">No JWT stored</div>
+  </section>
 
-  <!-- ── Goals (Day 3-5) ────────────────────────────────────────────── -->
-  <h2>Goals — Day 3-5</h2>
-  <div class="grid">
-    <div class="card">
-      <h3>Create Goal</h3>
-      <p>Create a new goal. VICI will stream back AI-generated phases.</p>
-      <label>Title</label>
-      <input type="text" id="goal-title" placeholder="Submit workshop paper in 8 weeks" />
-      <label>Domain</label>
-      <input type="text" id="goal-domain" placeholder="research" />
-      <label>Target Date</label>
-      <input type="date" id="goal-date" />
-      <button class="primary" onclick="createGoal()">POST /api/v1/goals</button>
-    </div>
-    <div class="card">
-      <h3>List Goals</h3>
-      <p>Retrieve all active goals for the authenticated user.</p>
-      <button class="secondary" onclick="listGoals()">GET /api/v1/goals</button>
-    </div>
-    <div class="card">
-      <h3>AI Breakdown (SSE)</h3>
-      <p>Stream goal → phases decomposition live from Claude Sonnet.</p>
-      <label>Goal ID</label>
-      <input type="text" id="breakdown-goal-id" placeholder="uuid" />
-      <button class="primary" onclick="streamBreakdown()">SSE /api/v1/goals/:id/breakdown</button>
-    </div>
-  </div>
+  <!-- ── Create Goal ─────────────────────────────────────────────── -->
+  <section>
+    <h2>Create Goal</h2>
+    <p style="font-size:0.73rem;color:#64748b;margin-bottom:4px">Domain is auto-inferred by LLM. Vague goals return 400 with options.</p>
+    <label>Goal Title</label>
+    <input id="goal-title" placeholder='e.g. "Submit NeurIPS paper on efficient LLMs in 3 months"' />
+    <label>Description (optional)</label>
+    <textarea id="goal-desc" placeholder="Additional context..."></textarea>
+    <label>Target Date</label>
+    <input type="date" id="goal-date" />
+    <button class="primary" onclick="createGoal()">POST /api/v1/goals</button>
+  </section>
 
-  <!-- ── Result console ─────────────────────────────────────────────── -->
-  <h2>Response</h2>
-  <div class="result" id="result">Waiting for a request...</div>
+  <!-- ── Goal Operations ─────────────────────────────────────────── -->
+  <section>
+    <h2>Goal Operations</h2>
+    <button class="secondary" onclick="listGoals()">GET /api/v1/goals (list all)</button>
+
+    <label style="margin-top:8px">Goal ID</label>
+    <input id="goal-id" placeholder="uuid from create or list" />
+    <button class="secondary" onclick="getGoal()">GET /api/v1/goals/:id</button>
+    <button class="danger" onclick="archiveGoal()">DELETE /api/v1/goals/:id (archive)</button>
+  </section>
+
+  <!-- ── SSE Breakdown ───────────────────────────────────────────── -->
+  <section style="grid-column:1/-1">
+    <h2>AI Goal Breakdown — SSE Stream (Tier 3 · claude-sonnet-4-5)</h2>
+    <p style="font-size:0.73rem;color:#64748b">Streams a conversational plan summary live, then emits a final JSON payload with phases + milestones.</p>
+    <label>Goal ID</label>
+    <input id="breakdown-id" placeholder="Goal UUID" />
+    <div style="display:flex;gap:8px">
+      <button class="primary" style="flex:1" onclick="startBreakdown()">Start SSE Stream</button>
+      <button class="secondary" style="flex:1" onclick="stopBreakdown()">Stop</button>
+    </div>
+    <div id="sse-panel">Waiting for stream...</div>
+  </section>
+
+  <!-- ── Response Console ────────────────────────────────────────── -->
+  <div class="result-panel">
+    <h2>API Response Console</h2>
+    <div id="result">Waiting for request...</div>
+  </div>
 
 </main>
 
-<footer>VICI v0 · Sprint 1 · Temporary Dev Harness — Flutter frontend pending</footer>
+<footer>VICI v0 · Sprint 1 Day 3-5 · Temporary Dev Harness — Flutter frontend pending</footer>
 
 <script>
   const BASE = '/api/v1';
   let jwt = localStorage.getItem('vici_jwt') ?? '';
+  let es = null;
 
+  // ── Utilities ─────────────────────────────────────────────────────────
   function log(obj) {
     document.getElementById('result').textContent =
       typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
   }
-
-  function headers(extra = {}) {
+  function headers() {
     return {
       'Content-Type': 'application/json',
       ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
-      ...extra,
     };
   }
-
-  // ── Health ──────────────────────────────────────────────────────────
-  async function testHealth() {
-    try {
-      const r = await fetch('/health');
-      log(await r.json());
-      setStatus(r.ok);
-    } catch (e) { log(`Error: ${e.message}`); setStatus(false); }
+  function saveJwt(token) {
+    jwt = token;
+    localStorage.setItem('vici_jwt', token);
+    const el = document.getElementById('jwt-display');
+    el.textContent = token.slice(0, 60) + '…';
   }
-
+  function copyJwt() {
+    if (jwt) navigator.clipboard.writeText(jwt).then(() => alert('JWT copied!'));
+  }
   function setStatus(ok) {
-    document.getElementById('status-dot').className = `status-dot ${ok ? 'dot-green' : 'dot-red'}`;
+    document.getElementById('status-dot').className = `dot ${ok ? 'dot-green' : 'dot-red'}`;
     document.getElementById('status-text').textContent = ok ? 'API Online' : 'API Offline';
   }
+  function fillGoalId(id) {
+    document.getElementById('goal-id').value = id;
+    document.getElementById('breakdown-id').value = id;
+  }
 
-  // ── Auth ────────────────────────────────────────────────────────────
+  // ── Infrastructure ────────────────────────────────────────────────────
+  async function checkHealth() {
+    try {
+      const r = await fetch('/health');
+      setStatus(r.ok);
+      log(await r.json());
+    } catch (e) { setStatus(false); log(`Health check failed: ${e.message}`); }
+  }
+
+  // ── Auth ──────────────────────────────────────────────────────────────
   async function register() {
+    const name = document.getElementById('reg-name').value;
     const email = document.getElementById('reg-email').value;
     const password = document.getElementById('reg-password').value;
     try {
       const r = await fetch(`${BASE}/auth/register`, {
         method: 'POST', headers: headers(),
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ name, email, password }),
       });
       log(await r.json());
     } catch (e) { log(`Error: ${e.message}`); }
@@ -221,13 +186,8 @@
         body: JSON.stringify({ email, password }),
       });
       const data = await r.json();
-      if (data.accessToken) {
-        jwt = data.accessToken;
-        localStorage.setItem('vici_jwt', jwt);
-        log({ ...data, _note: 'JWT saved to localStorage' });
-      } else {
-        log(data);
-      }
+      if (data.accessToken) saveJwt(data.accessToken);
+      log(data);
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
@@ -238,41 +198,120 @@
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
-  // ── Goals ───────────────────────────────────────────────────────────
+  // ── Goals ─────────────────────────────────────────────────────────────
   async function createGoal() {
     const title = document.getElementById('goal-title').value;
-    const domain = document.getElementById('goal-domain').value;
+    const description = document.getElementById('goal-desc').value || undefined;
     const target_date = document.getElementById('goal-date').value;
+    if (!title || !target_date) { log('Goal title and target date are required'); return; }
     try {
       const r = await fetch(`${BASE}/goals`, {
         method: 'POST', headers: headers(),
-        body: JSON.stringify({ title, domain, target_date }),
+        body: JSON.stringify({ title, description, target_date }),
       });
-      log(await r.json());
+      const data = await r.json();
+      log(data);
+      if (data.id) fillGoalId(data.id);
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
   async function listGoals() {
     try {
       const r = await fetch(`${BASE}/goals`, { headers: headers() });
+      const data = await r.json();
+      log(data);
+      if (Array.isArray(data) && data[0]?.id) fillGoalId(data[0].id);
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  async function getGoal() {
+    const id = document.getElementById('goal-id').value;
+    if (!id) { log('Enter a goal ID'); return; }
+    try {
+      const r = await fetch(`${BASE}/goals/${id}`, { headers: headers() });
       log(await r.json());
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
-  async function streamBreakdown() {
-    const id = document.getElementById('breakdown-goal-id').value;
-    if (!id) { log('Enter a goal ID first'); return; }
-    const result = document.getElementById('result');
-    result.textContent = '';
+  async function archiveGoal() {
+    const id = document.getElementById('goal-id').value;
+    if (!id) { log('Enter a goal ID'); return; }
+    if (!confirm('Archive this goal? (sets status = abandoned)')) return;
     try {
-      const es = new EventSource(`${BASE}/goals/${id}/breakdown`);
-      es.onmessage = (e) => { result.textContent += e.data; };
-      es.onerror = () => { es.close(); result.textContent += '\n[stream closed]'; };
+      const r = await fetch(`${BASE}/goals/${id}`, { method: 'DELETE', headers: headers() });
+      log(await r.json());
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
-  // ── Auto health-check on load ───────────────────────────────────────
-  window.addEventListener('load', () => setTimeout(testHealth, 500));
+  // ── SSE Breakdown ─────────────────────────────────────────────────────
+  function startBreakdown() {
+    const id = document.getElementById('breakdown-id').value;
+    if (!id) { log('Enter a goal ID first'); return; }
+    if (es) { es.close(); es = null; }
+
+    const panel = document.getElementById('sse-panel');
+    panel.textContent = '⏳ Connecting to VICI...\n';
+
+    // SSE with auth: use EventSource with authorization header via URL param workaround
+    // For the demo harness, we append the JWT as a query param (temporary approach)
+    const url = `${BASE}/goals/${id}/breakdown?token=${encodeURIComponent(jwt)}`;
+    // NOTE: For production, use proper SSE auth (cookie-based or a short-lived ticket).
+    // For now, the guard reads Authorization header; EventSource doesn't support custom headers.
+    // We'll use a fetch-based SSE reader instead:
+    void fetchSSE(`${BASE}/goals/${id}/breakdown`, panel);
+  }
+
+  async function fetchSSE(url, panel) {
+    try {
+      const resp = await fetch(url, {
+        headers: { Authorization: `Bearer ${jwt}`, Accept: 'text/event-stream' },
+      });
+      if (!resp.ok) {
+        panel.textContent = `Error ${resp.status}: ${await resp.text()}`;
+        return;
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) { panel.textContent += '\n[stream closed]'; break; }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+        for (const part of parts) {
+          if (!part.startsWith('data:')) continue;
+          const raw = part.slice(5).trim();
+          try {
+            const ev = JSON.parse(raw);
+            if (ev.type === 'token') {
+              panel.textContent += ev.text;
+              panel.scrollTop = panel.scrollHeight;
+            } else if (ev.type === 'done') {
+              panel.textContent += '\n\n✅ BREAKDOWN COMPLETE\n';
+              log({ phases: ev.phases });
+            }
+          } catch { /* ignore malformed event */ }
+        }
+      }
+    } catch (e) { panel.textContent += `\nSSE error: ${e.message}`; }
+  }
+
+  function stopBreakdown() {
+    if (es) { es.close(); es = null; }
+    document.getElementById('sse-panel').textContent += '\n[stopped by user]';
+  }
+
+  // ── Init ──────────────────────────────────────────────────────────────
+  window.addEventListener('load', () => {
+    if (jwt) {
+      document.getElementById('jwt-display').textContent = jwt.slice(0, 60) + '…';
+    }
+    const today = new Date();
+    today.setMonth(today.getMonth() + 3);
+    document.getElementById('goal-date').value = today.toISOString().slice(0, 10);
+    setTimeout(checkHealth, 300);
+  });
 </script>
 </body>
 </html>

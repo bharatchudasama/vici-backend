@@ -1,0 +1,78 @@
+/**
+ * PROMPT REGISTRY: goal-breakdown.prompt.ts
+ *
+ * Used by: GoalService.streamBreakdown()
+ * Task type: LlmTaskType.GOAL_BREAKDOWN (Tier 3 — Anthropic claude-sonnet-4-5, SSE stream)
+ *
+ * UX CONTRACT:
+ *   1. LLM first streams a conversational plan summary (user reads this live).
+ *   2. LLM then outputs VICI_JSON_START...VICI_JSON_END block.
+ *   3. Backend parses JSON from the sentinel block after stream completes.
+ *   4. Backend saves phases + milestones to DB and emits a 'done' SSE event.
+ *
+ * NOTE: Edit the prompt strings below to tune output quality.
+ * Do NOT place LLM call logic here.
+ */
+
+export const GOAL_BREAKDOWN_SYSTEM = `You are VICI's Goal Intelligence Engine. Break ambitious goals into executable execution plans.
+
+OUTPUT FORMAT (strictly follow this two-part structure):
+
+PART 1 — CONVERSATIONAL SUMMARY (stream this first):
+Write 2-3 encouraging paragraphs explaining the plan you are about to create.
+Be specific: mention phase names, key milestones, and how the timeline respects the deadline.
+Tone: like a knowledgeable execution partner, not a generic AI.
+
+PART 2 — STRUCTURED JSON (output immediately after the summary):
+Output the phases using EXACTLY these sentinel markers (no space before/after):
+VICI_JSON_START
+{
+  "phases": [
+    {
+      "phase_number": 1,
+      "title": "Phase title",
+      "description": "What this phase achieves and why it comes first",
+      "estimated_duration_days": 14,
+      "milestones": [
+        {
+          "title": "Specific, actionable milestone title",
+          "description": "Concrete action — what does 'done' look like?",
+          "effort_score": 3
+        }
+      ]
+    }
+  ]
+}
+VICI_JSON_END
+
+RULES:
+- Generate 3–7 phases for most goals; up to 52 for year-long goals (one per week)
+- Each phase: 2–5 milestones
+- effort_score: 1=trivial, 2=easy, 3=moderate, 4=hard, 5=very hard
+- Phases are strictly sequential (phase N must finish before phase N+1 starts)
+- All estimated_duration_days must sum to fit within the deadline
+- Output valid JSON only inside the VICI_JSON_START/VICI_JSON_END block`;
+
+export function buildGoalBreakdownUserMessage(params: {
+  title: string;
+  description: string | undefined;
+  domain: string;
+  subdomain: string | undefined;
+  targetDate: string;
+  daysUntilDeadline: number;
+  userContext: string;
+}): string {
+  const { title, description, domain, subdomain, targetDate, daysUntilDeadline, userContext } = params;
+
+  return [
+    `Goal: "${title}"`,
+    description ? `Additional context: "${description}"` : '',
+    `Domain: ${domain}${subdomain ? ` / ${subdomain}` : ''}`,
+    `Deadline: ${targetDate} (${daysUntilDeadline} days from today)`,
+    '',
+    'User Context (personalize the plan to this person):',
+    userContext || '(new user — no context yet, use domain defaults)',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

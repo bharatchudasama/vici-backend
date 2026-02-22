@@ -3,12 +3,14 @@ import { ConfigModule } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { SupabaseModule } from './supabase/supabase.module.js';
 import { LlmModule } from './llm/llm.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { GoalsModule } from './goals/goals.module.js';
 
 @Module({
   imports: [
-    // ── Config: load .env globally across all modules ─────────────────
+    // ── Config: load .env globally ────────────────────────────────────
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
@@ -16,16 +18,20 @@ import { LlmModule } from './llm/llm.module.js';
     }),
 
     // ── Static demo UI: serves public/index.html at GET / ─────────────
-    // This is a temporary test harness until the Flutter frontend ships.
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'public'),
       exclude: ['/api/(.*)'],
     }),
 
-    // ── LLM routing infrastructure ────────────────────────────────────
+    // ── Infrastructure modules ────────────────────────────────────────
+    SupabaseModule, // @Global — available everywhere without re-importing
     LlmModule,
+
+    // ── Feature modules ───────────────────────────────────────────────
+    AuthModule,
+    GoalsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [],
 })
 export class AppModule {}

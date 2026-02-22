@@ -1,0 +1,116 @@
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  Logger,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { SupabaseService } from '../supabase/supabase.service.js';
+import type { RegisterDto } from './dto/register.dto.js';
+import type { LoginDto } from './dto/login.dto.js';
+import type { AuthUser } from './interfaces/auth-user.interface.js';
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(private readonly supabase: SupabaseService) {}
+
+  async register(dto: RegisterDto): Promise<{ user: AuthUser }> {
+    // 1. Create user in Supabase Auth (email auto-confirmed for MVP)
+    const { data: authData, error: authError } =
+      await this.supabase.admin.auth.admin.createUser({
+        email: dto.email,
+        password: dto.password,
+        email_confirm: true,
+        user_metadata: { name: dto.name },
+      });
+
+    if (authError) {
+      if (authError.message.includes('already registered')) {
+        throw new ConflictException('An account with this email already exists');
+      }
+      this.logger.error(`Auth createUser failed: ${authError.message}`);
+      throw new InternalServerErrorException('Failed to create account');
+    }
+
+    const authUser = authData.user;
+
+    // 2. Create row in our users table
+    const { error: dbError } = await this.supabase.admin
+      .from('users')
+      .insert({
+        id: authUser.id,
+        email: dto.email,
+        name: dto.name,
+      });
+
+    if (dbError) {
+      // Rollback: delete the auth user to avoid orphaned auth records
+      await this.supabase.admin.auth.admin.deleteUser(authUser.id);
+      this.logger.error(`Users table insert failed: ${dbError.message}`);
+      throw new InternalServerErrorException('Failed to create user profile');
+    }
+
+    // 3. Create empty user_profile row
+    await this.supabase.admin
+      .from('user_profiles')
+      .insert({ user_id: authUser.id });
+
+    // 4. Create empty public_profile row
+    await this.supabase.admin
+      .from('public_profiles')
+      .insert({ user_id: authUser.id });
+
+    return {
+      user: {
+        id: authUser.id,
+        email: dto.email,
+        name: dto.name,
+        subscription_tier: 'free',
+      },
+    };
+  }
+
+  async login(
+    dto: LoginDto,
+  ): Promise<{ accessToken: string; refreshToken: string; user: AuthUser }> {
+    const { data, error } = await this.supabase.admin.auth.signInWithPassword({
+      email: dto.email,
+      password: dto.password,
+    });
+
+    if (error || !data.session) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    // Fetch our users table row
+    const { data: dbUser, error: dbError } = await this.supabase.admin
+      .from('users')
+      .select('id, email, name, subscription_tier')
+      .eq('id', data.user.id)
+      .single();
+
+    if (dbError || !dbUser) {
+      throw new UnauthorizedException('User account not found');
+    }
+
+    const row = dbUser as {
+      id: string;
+      email: string;
+      name: string;
+      subscription_tier: AuthUser['subscription_tier'];
+    };
+
+    return {
+      accessToken: data.session.access_token,
+      refreshToken: data.session.refresh_token,
+      user: {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        subscription_tier: row.subscription_tier,
+      },
+    };
+  }
+}

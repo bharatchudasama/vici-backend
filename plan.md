@@ -13,12 +13,17 @@
   * [x] Write docker-compose.yml for local development (Supabase + Redis).
   * [x] Initialize Supabase CLI.
   * [x] Scaffold LlmModule + LlmRouterService with LlmTaskType enum (Day 3 foundation).  
-* [ ] **Day 3-5: Data Models & API (Ref: Constitution Sec 1.1 - 1.4)**  
-  * [ ] DB Migrations: users, user_profiles (SQL via Supabase CLI).  
-  * [ ] DB Migrations: user_goals, goal_phases, milestones.  
-  * [ ] Implement Supabase Auth JWT Validation Middleware/Guard.  
-  * [ ] Implement Goal CRUD REST Endpoints (GET, POST, PATCH, DELETE).  
-  * [ ] Implement AI Goal Breakdown logic (Anthropic API -> JSON -> GoalPhase[]).
+* [x] **Day 3-5: Data Models & API (Ref: Constitution Sec 1.1 - 1.4)**
+  * [x] DB Migrations: users, user_profiles, public_profiles (SQL via Supabase CLI).
+  * [x] DB Migrations: user_goals (+ goal_domain enum, proposed_reshuffle_json), goal_phases (1-52 sequential), milestones (+ effort_score).
+  * [x] Implement Supabase Auth JWT Validation Guard (SupabaseAuthGuard).
+  * [x] Implement Auth endpoints: POST /auth/register, POST /auth/login, GET /auth/me.
+  * [x] Implement Goal CRUD REST Endpoints (POST, GET list, GET :id, PATCH, DELETE).
+  * [x] Implement Clarity Gate + Feasibility Gate + Domain Inference (single LLM call).
+  * [x] Implement 403 quota enforcement (free=1 active goal).
+  * [x] Implement AI Goal Breakdown SSE endpoint (streams tokens live, then persists phases).
+  * [x] Create Prompt Registry at src/llm/prompts/ (goal-validation, goal-breakdown).
+  * [x] Updated demo UI (public/index.html) with auth, CRUD, SSE breakdown test.
 
 ## **🧠 Sprint 2: Intelligence Layer (Days 6-10)**
 

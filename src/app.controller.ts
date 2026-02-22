@@ -1,12 +1,15 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service';
 
+/**
+ * AppController — handles non-API routes.
+ * The /health endpoint is excluded from the global api/v1 prefix
+ * (configured in main.ts) so Railway and AWS ALB can reach it directly.
+ */
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
-
-  @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  /** GET /health — required for Railway routing and AWS ALB health checks. */
+  @Get('health')
+  health(): { status: string; timestamp: string } {
+    return { status: 'ok', timestamp: new Date().toISOString() };
   }
 }

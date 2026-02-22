@@ -4,23 +4,27 @@
 
 ## **📍 Current Execution State**
 
-* **Active Sprint:** Sprint 1
-* **Active Day:** Day 3-5 (Day 1-2 COMPLETE)
-* **Current Task:** DB Migrations (users, user_profiles, user_goals, goal_phases, milestones) + Auth Guard + Goal CRUD
+* **Active Sprint:** Sprint 2
+* **Active Day:** Day 6-7 (Sprint 1 COMPLETE)
+* **Current Task:** Memory Integration — Mem0 SDK, memory_requests migration, /api/v1/memory endpoints
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-02-22
+* **Last Updated:** 2026-02-23
 
 ## **✅ Completed Milestones**
 
-* [x] NestJS v11 project initialized with strict TypeScript (`strict: true`, `noImplicitAny: true`)
-* [x] Multi-stage Dockerfile written (deps → builder → runner, non-root user, HEALTHCHECK)
-* [x] docker-compose.yml written (api + redis, `supabase start` separately)
-* [x] Supabase CLI initialized (`supabase/config.toml` present)
-* [x] LlmModule + LlmRouterService scaffolded at `src/llm/`
-* [x] LlmTaskType enum defined (Tier 1-4 + Embeddings)
-* [x] `public/index.html` demo test harness created
-* [x] `tsc --noEmit` passes with zero errors
-* [x] `npm run build` compiles cleanly to `dist/`
+* [x] NestJS v11 project initialized with strict TypeScript
+* [x] Multi-stage Dockerfile + docker-compose.yml
+* [x] Supabase CLI initialized
+* [x] LlmModule + LlmRouterService (Tier 1-4 + Embeddings)
+* [x] Migration 1: `users`, `user_profiles`, `public_profiles`
+* [x] Migration 2: `user_goals` (domain enum, proposed_reshuffle_json), `goal_phases` (1-52 sequential), `milestones` (effort_score 1-5)
+* [x] SupabaseModule (global, service role client)
+* [x] SupabaseAuthGuard (JWT → Supabase Auth → users table lookup)
+* [x] AuthModule: POST /auth/register, POST /auth/login, GET /auth/me
+* [x] GoalsModule: full CRUD + Clarity Gate + Feasibility Gate + Domain Inference + SSE Breakdown
+* [x] Prompt Registry: `src/llm/prompts/` (goal-validation, goal-breakdown)
+* [x] Demo UI updated: auth + CRUD + SSE test harness
+* [x] `tsc --noEmit` → 0 errors | `npm run build` → clean
 
 ## **🏗️ Architecture Matrix**
 
@@ -29,25 +33,31 @@
 | **Compute** | NestJS (Stateless) | Railway (via Dockerfile) | AWS ECS Fargate (Terraform) |
 | **Database** | PostgreSQL | Hosted Supabase | Hosted Supabase (Same DB) |
 | **Cache/Queue** | Redis | Upstash (Serverless) | Upstash (Serverless) |
-| **Memory** | Mem0 API | Active | Active |
+| **Memory** | Mem0 API | Pending (Day 6-7) | Active |
 
 ## **📁 Key File Paths**
 
 | File | Purpose |
 | :---- | :---- |
-| `src/main.ts` | Bootstrap — global prefix `api/v1`, ValidationPipe, CORS, shutdown hooks |
-| `src/app.module.ts` | Root module — ConfigModule, ServeStaticModule, LlmModule |
-| `src/llm/llm-task-type.enum.ts` | All LLM task types (Tier 1-4 + Embeddings) |
-| `src/llm/llm-router.service.ts` | **THE ONLY** place LLM SDKs are called |
-| `src/llm/llm.module.ts` | Exports LlmRouterService |
-| `public/index.html` | Temporary demo UI served at GET / |
-| `Dockerfile` | Multi-stage: deps → builder → runner (non-root, stateless) |
-| `docker-compose.yml` | Local dev: api + redis (run `supabase start` separately) |
-| `supabase/` | Supabase CLI — migrations go in `supabase/migrations/` |
+| `src/main.ts` | Bootstrap — global prefix `api/v1`, health excluded, ValidationPipe, CORS |
+| `src/app.module.ts` | Root — ConfigModule, ServeStaticModule, SupabaseModule, LlmModule, AuthModule, GoalsModule |
+| `src/app.controller.ts` | GET /health |
+| `src/supabase/supabase.service.ts` | Singleton Supabase admin client |
+| `src/auth/guards/supabase-auth.guard.ts` | JWT validation → users table → AuthUser injection |
+| `src/auth/decorators/current-user.decorator.ts` | @CurrentUser() param decorator |
+| `src/auth/auth.controller.ts` | register, login, me |
+| `src/goals/goals.service.ts` | CRUD + clarity/feasibility gate + quota + SSE breakdown |
+| `src/goals/goals.controller.ts` | REST + @Sse breakdown |
+| `src/goals/interfaces/goal.interface.ts` | GoalDomain enum, GoalRow, PhasePlan, etc. |
+| `src/llm/llm-router.service.ts` | **THE ONLY** LLM gateway |
+| `src/llm/llm-task-type.enum.ts` | All task types (Tier 1-4 + Embeddings) |
+| `src/llm/prompts/goal-validation.prompt.ts` | Clarity + feasibility + domain inference prompt |
+| `src/llm/prompts/goal-breakdown.prompt.ts` | SSE breakdown prompt (VICI_JSON_START sentinels) |
+| `public/index.html` | Demo UI — auth + CRUD + SSE test |
+| `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
+| `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
 
 ## **🔑 Environment Variables Map**
-
-*(Ensure these are loaded in ConfigModule before use)*
 
 ```env
 PORT=3000
@@ -55,72 +65,91 @@ PORT=3000
 # Database & Auth
 SUPABASE_URL=https://wxogyejchzbaitdjngqf.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
-DATABASE_URL=  # Supabase connection pooling URL (Supavisor) - use port 6543
+DATABASE_URL=postgresql://postgres.<ref>:<pass>@aws-1-ap-south-1.pooler.supabase.com:6543/postgres
 
-# AI Providers (both active - router decides which to use per task)
-ANTHROPIC_API_KEY=   # Tier 3/4: claude-sonnet-4-5 (reasoning + agentic)
-OPENAI_API_KEY=      # Tier 1/2: gpt-4o-mini (micro-logic, chat) + embeddings
+# AI Providers
+ANTHROPIC_API_KEY=   # Tier 3/4: claude-sonnet-4-5
+OPENAI_API_KEY=      # Tier 1/2: gpt-4o-mini + embeddings
 
-# Memory
+# Memory (Sprint 2)
 MEM0_API_KEY=
 
 # Cache & Queues
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
 
-# Email (Agentic)
+# Email (Sprint 3)
 RESEND_API_KEY=
 ```
 
 ## **🤖 LLM Routing Architecture**
 
-*Both providers are active. The LlmRouterService (ONLY gateway) decides which model handles each task.*
-
 | Tier | Task Type | Model | Provider | UX Pattern |
 | :---- | :---- | :---- | :---- | :---- |
-| **Tier 1 — Micro** | Memory gating, intent classify, nudge | gpt-4o-mini | OpenAI | Instant (max_tokens:1 for density gate) |
-| **Tier 2 — Standard** | Chat, synthesis, insights, email drafts | gpt-4o-mini | OpenAI | Standard request/response |
-| **Tier 3 — Reasoning** | Goal breakdown, reshuffling, growth score | claude-sonnet-4-5 | Anthropic | **SSE streaming → live tokens** |
-| **Tier 4 — Agentic** | Email send, doc creation, research | claude-sonnet-4-5 + tools | Anthropic | **202 Accepted → BullMQ async** |
-| **Embeddings** | Memory retrieval, similarity matching | text-embedding-3-small | OpenAI | Standard async |
-
-**Router lives at:** `src/llm/llm-router.service.ts`
-**All LLM calls MUST go through the router. Never call Anthropic or OpenAI SDKs directly from feature modules.**
-
-### LlmRouterService Public API
-
-| Method | Use For | Returns |
-| :---- | :---- | :---- |
-| `complete(req)` | Tier 1, 2, 4 | `Promise<string>` |
-| `stream(req)` | Tier 3 (SSE) | `AsyncGenerator<string>` |
-| `embed(text)` | Embeddings | `Promise<number[]>` |
-| `densityGate(msg)` | Memory density check | `Promise<boolean>` |
+| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT | gpt-4o-mini | OpenAI | Instant |
+| **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT | gpt-4o-mini | OpenAI | Standard |
+| **Tier 3** | GOAL_BREAKDOWN, PLAN_RESHUFFLE, GROWTH_SCORE_QUALITY | claude-sonnet-4-5 | Anthropic | **SSE stream** |
+| **Tier 4** | AGENTIC_EMAIL, AGENTIC_DOCUMENT, AGENTIC_RESEARCH | claude-sonnet-4-5 + tools | Anthropic | **202 → BullMQ** |
+| **Embeddings** | EMBEDDING | text-embedding-3-small | OpenAI | Standard |
 
 ## **🗄️ Database Schema Sync Status**
 
-*(Check 'x' when migration is written AND applied successfully)*
-
-* [ ] users, user_profiles, public_profiles
-* [ ] user_goals, goal_phases, milestones
-* [ ] tasks, task_handoffs
+* [x] users, user_profiles, public_profiles (`20260223000001_init_users.sql`)
+* [x] user_goals, goal_phases, milestones (`20260223000002_init_goals.sql`)
 * [ ] memory_requests
+* [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
 * [ ] daily_analytics, notifications
 
 ## **🔌 API Routing Table**
 
-*(List all functional REST endpoints here as they are created)*
+| Method | Path | Auth | Description |
+| :---- | :---- | :---- | :---- |
+| GET | /health | None | Railway/ALB health check |
+| POST | /api/v1/auth/register | None | Create account (Supabase Auth + users table) |
+| POST | /api/v1/auth/login | None | Sign in → access + refresh tokens |
+| GET | /api/v1/auth/me | JWT | Get authenticated user |
+| POST | /api/v1/goals | JWT | Create goal (clarity+feasibility gate, domain inference) |
+| GET | /api/v1/goals | JWT | List user's goals |
+| GET | /api/v1/goals/:id | JWT | Get goal + phases + milestones |
+| PATCH | /api/v1/goals/:id | JWT | Update goal |
+| DELETE | /api/v1/goals/:id | JWT | Archive goal (status=abandoned) |
+| GET (SSE) | /api/v1/goals/:id/breakdown | JWT | Stream AI breakdown → persist phases |
 
-* GET /health → *(Pending — Day 18, but needed earlier for Railway)*
-* *(Add endpoints here as Day 3-5 progresses)*
+## **⚙️ Goal Creation Flow (Critical Business Logic)**
+
+```
+POST /api/v1/goals
+  ↓
+  1. CLARITY GATE: LLM INTENT_CLASSIFY → is_clear?
+     → false: 400 { code:'GOAL_TOO_VAGUE', options:[3 clarified options + "specify own"] }
+  ↓
+  2. FEASIBILITY GATE: same LLM call → is_feasible?
+     → false: 400 { code:'GOAL_NOT_FEASIBLE', message, suggestion }
+  ↓
+  3. DOMAIN INFERENCE: same LLM call → { domain: GoalDomain, subdomain: string }
+  ↓
+  4. QUOTA CHECK: count active goals vs subscription limit
+     → exceeded: 403 Forbidden
+  ↓
+  5. INSERT user_goals → return GoalRow
+  (Breakdown is a separate SSE endpoint: GET /goals/:id/breakdown)
+```
+
+## **📋 System Prompts Registry**
+
+*(Edit these files to tune LLM behavior — never hardcode prompts in services)*
+
+| Prompt File | Used By | Task Type |
+| :---- | :---- | :---- |
+| `src/llm/prompts/goal-validation.prompt.ts` | GoalsService.validateAndInferGoal() | INTENT_CLASSIFY (Tier 1) |
+| `src/llm/prompts/goal-breakdown.prompt.ts` | GoalsService.streamBreakdown() | GOAL_BREAKDOWN (Tier 3, SSE) |
 
 ## **📦 Installed Packages**
 
-* `@nestjs/config` — ConfigModule (env loading)
-* `@nestjs/serve-static` — Static demo UI at GET /
-* `@anthropic-ai/sdk` — Anthropic Claude (used only via LlmRouterService)
-* `openai` — OpenAI GPT + embeddings (used only via LlmRouterService)
-* `class-validator` — DTO validation
-* `class-transformer` — DTO transformation
-* `@supabase/supabase-js` — *(to install on Day 3)*
+* `@nestjs/config`, `@nestjs/serve-static` — infrastructure
+* `@anthropic-ai/sdk`, `openai` — LLM SDKs (via LlmRouterService only)
+* `@supabase/supabase-js` — DB + Auth client
+* `class-validator`, `class-transformer` — DTO validation
+* *(Day 6-7)* `mem0ai` — memory SDK
