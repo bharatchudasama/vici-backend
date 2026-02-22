@@ -15,12 +15,14 @@ You are designing for a **"Launch on PaaS (Railway), Scale to AWS (ECS)"** zero-
    * **Database & Auth:** Hosted Supabase (PostgreSQL). Use Supavisor connection pooling.  
    * **Memory:** Mem0 API (No custom Vector DBs).  
    * **Cache & Queues:** Upstash Redis (Serverless).  
+   * **AI Providers:** Both Anthropic AND OpenAI are active. ALL LLM calls must be routed through `LLMRouterService` — never call either SDK directly from a feature module. Refer to the LLM Routing Architecture table in context.md for the full tier/model mapping.  
 3. **No Destructive Autonomy:** You are strictly forbidden from writing code that autonomously deletes user data, modifies goal deadlines, or executes financial transactions without explicit user approval.
 
 ## **🛠️ Engineering Standards**
 
 * **TypeScript Strictness:** No any types. Define exhaustive Interfaces, DTOs, and validation pipes (using class-validator).  
 * **Database Management:** Use the @supabase/supabase-js client. Database schemas MUST be created using raw SQL migrations via the Supabase CLI. Do not use Prisma or TypeORM unless explicitly authorized.  
+* **LLM SDKs:** Install both `@anthropic-ai/sdk` and `openai` packages. Both are used — Anthropic for Tier 2/3/4 tasks, OpenAI for Tier 1 tasks and all embeddings. Wrap both inside `LLMRouterService` only.  
 * **Temporary Demo Frontend:** Because the official Flutter frontend is pending, configure NestJS to serve a basic static HTML/Vanilla JS webpage at the root (/). This will act as a temporary visual test harness and demo UI to verify Auth, Goal CRUD, and Agentic features are working end-to-end. Keep it simple and functional.  
 * **Error Handling:** Catch all exceptions. Use standard NestJS HttpException filters. Never swallow errors silently.
 
