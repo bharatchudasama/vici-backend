@@ -1,1 +1,33 @@
+# Environment — NEVER commit secrets
 .env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+# Supabase local state
+supabase/.branches/
+supabase/.temp/

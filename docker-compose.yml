@@ -1,0 +1,52 @@
+# ============================================================
+# VICI Backend — Local Development docker-compose
+#
+# Services:
+#   api   — NestJS in dev mode (hot-reload via ts-node watch, src mounted)
+#   redis — Local Redis (mirrors Upstash for local dev)
+#
+# Supabase local stack: run separately with `supabase start`
+# The NestJS app reads SUPABASE_URL from .env (point at local or hosted).
+#
+# Usage:
+#   supabase start            # spin up local Supabase (port 54321)
+#   docker compose up         # spin up API + Redis
+#   docker compose down       # tear down
+# ============================================================
+
+services:
+  # ── NestJS API (development mode) ────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: deps           # Use deps stage so we have devDeps for ts-node
+    command: npm run start:dev
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      # Override Redis URL to point at local container instead of Upstash
+      UPSTASH_REDIS_REST_URL: redis://redis:6379
+    volumes:
+      - ./src:/app/src:ro          # Hot-reload source
+      - ./public:/app/public:ro    # Hot-reload static UI
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Redis (local dev — mirrors Upstash serverless in production) ──────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped

@@ -7,11 +7,12 @@
 
 * Objective: Auth + Database + Basic Goal CRUD + Docker Pipeline*
 
-* [ ] **Day 1-2: Core Infrastructure & Dockerization**  
-  * [ ] Initialize NestJS project with strict TypeScript settings.  
-  * [ ] Write a production-grade multi-stage Dockerfile (optimized for Railway and AWS ECS).  
-  * [ ] Write docker-compose.yml for local development (Supabase + Redis).  
-  * [ ] Initialize Supabase CLI.  
+* [x] **Day 1-2: Core Infrastructure & Dockerization**
+  * [x] Initialize NestJS project with strict TypeScript settings.
+  * [x] Write a production-grade multi-stage Dockerfile (optimized for Railway and AWS ECS).
+  * [x] Write docker-compose.yml for local development (Supabase + Redis).
+  * [x] Initialize Supabase CLI.
+  * [x] Scaffold LlmModule + LlmRouterService with LlmTaskType enum (Day 3 foundation).  
 * [ ] **Day 3-5: Data Models & API (Ref: Constitution Sec 1.1 - 1.4)**  
   * [ ] DB Migrations: users, user_profiles (SQL via Supabase CLI).  
   * [ ] DB Migrations: user_goals, goal_phases, milestones.  
