@@ -52,8 +52,20 @@ export class SkillTrackerService {
     domain: string,
     subdomain: string,
   ): Promise<void> {
-    // ── 1. Resolve jump via semantic cache ────────────────────────────────
-    const jump = await this.resolveJump(milestoneTitle);
+    // ── 1. Resolve jump ───────────────────────────────────────────────────
+    // First milestone in a new subdomain gets a flat 10-12 point boost —
+    // representing "entered the bottom percentile of human performers"
+    // in that domain/subdomain. Subsequent milestones use the semantic cache.
+    const isFirstInSubdomain = await this.isFirstMilestoneInSubdomain(userId, domain, subdomain);
+    const jump = isFirstInSubdomain
+      ? this.firstMilestoneJump()
+      : await this.resolveJump(milestoneTitle);
+
+    if (isFirstInSubdomain) {
+      this.logger.log(
+        `First milestone in [${domain}/${subdomain}] for user ${userId} — applying entry boost: +${jump}`,
+      );
+    }
 
     // ── 2. Atomic upsert into user_skill_levels (0–100 clamped) ──────────
     const { error } = await this.supabase.admin.rpc('increment_domain_skill_level', {
@@ -75,6 +87,37 @@ export class SkillTrackerService {
   }
 
   // ── Private helpers ──────────────────────────────────────────────────────
+
+  /**
+   * Returns true if the user has no existing skill level row for this
+   * domain/subdomain — i.e. this is their very first milestone in it.
+   */
+  private async isFirstMilestoneInSubdomain(
+    userId: string,
+    domain: string,
+    subdomain: string,
+  ): Promise<boolean> {
+    const { data } = await this.supabase.admin
+      .from('user_skill_levels')
+      .select('skill_level')
+      .eq('user_id', userId)
+      .eq('domain', domain)
+      .eq('subdomain', subdomain)
+      .maybeSingle();
+
+    return data === null;
+  }
+
+  /**
+   * Returns a random integer between 10 and 12 (inclusive).
+   * Used only for the first milestone in a new subdomain —
+   * represents "entered the bottom percentile of human performers".
+   */
+  private firstMilestoneJump(): number {
+    const jump = Math.floor(Math.random() * 3) + 10; // 10, 11, or 12
+    this.logger.debug(`First-milestone boost: jump=${jump}`);
+    return jump;
+  }
 
   private async resolveJump(milestoneTitle: string): Promise<number> {
     // ── Step 1: generate embedding ────────────────────────────────────────
