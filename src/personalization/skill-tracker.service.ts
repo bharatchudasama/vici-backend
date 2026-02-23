@@ -12,7 +12,7 @@ import type {
 } from './interfaces/personalization.interface.js';
 
 /** Cosine similarity threshold for semantic cache hits (0–1). */
-const SIMILARITY_THRESHOLD = 0.8;
+const SIMILARITY_THRESHOLD = 0.76;
 
 /**
  * SkillTrackerService
