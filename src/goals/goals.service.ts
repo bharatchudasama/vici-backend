@@ -357,19 +357,23 @@ export class GoalsService {
   // ── Milestone completion ──────────────────────────────────────────────────
 
   /**
-   * Marks a milestone as completed and returns the updated row.
-   * Validates that the milestone belongs to the given goal AND user.
-   * Fires memory extraction as fire-and-forget after marking complete.
+   * Marks a milestone as completed.
+   * Validates ownership via a join: milestone.user_id + phase.goal_id match.
+   * Also fetches the parent goal's domain + subdomain for skill tracking.
+   * Fires memory extraction as fire-and-forget.
+   *
+   * Returns the completed milestone row plus the goal's domain/subdomain
+   * so the controller can pass them to SkillTrackerService.
    */
   async completeMilestone(
     userId: string,
     goalId: string,
     milestoneId: string,
-  ): Promise<MilestoneRow> {
-    // Ownership check: milestone must belong to a phase of this goal + this user
+  ): Promise<{ milestone: MilestoneRow; domain: string; subdomain: string }> {
+    // Ownership check + fetch goal domain in one query
     const { data: ms, error: fetchErr } = await this.supabase.admin
       .from('milestones')
-      .select('*, goal_phases!inner(goal_id)')
+      .select('*, goal_phases!inner(goal_id, user_goals!inner(domain, subdomain))')
       .eq('id', milestoneId)
       .eq('user_id', userId)
       .maybeSingle();
@@ -378,7 +382,9 @@ export class GoalsService {
       throw new NotFoundException(`Milestone ${milestoneId} not found`);
     }
 
-    const milestone = ms as MilestoneRow & { goal_phases: { goal_id: string } };
+    const milestone = ms as MilestoneRow & {
+      goal_phases: { goal_id: string; user_goals: { domain: string; subdomain: string | null } };
+    };
 
     if (milestone.goal_phases.goal_id !== goalId) {
       throw new NotFoundException(`Milestone ${milestoneId} not found`);
@@ -403,18 +409,20 @@ export class GoalsService {
     }
 
     const completedMs = updated as MilestoneRow;
+    const domain = milestone.goal_phases.user_goals.domain;
+    const subdomain = milestone.goal_phases.user_goals.subdomain ?? '';
 
     // Fire-and-forget memory extraction
     void this.memory.extractAndStore({
       userId,
       sourceType: 'milestone',
-      content: `Completed milestone: "${completedMs.title}"`,
+      content: `Completed milestone: "${completedMs.title}" (${domain}${subdomain ? ` / ${subdomain}` : ''})`,
       goalId,
     }).catch((err: unknown) => {
       this.logger.error(`Memory extraction after milestone failed: ${String(err)}`);
     });
 
-    return completedMs;
+    return { milestone: completedMs, domain, subdomain };
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────

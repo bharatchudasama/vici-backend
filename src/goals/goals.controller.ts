@@ -157,15 +157,15 @@ export class GoalsController {
     @Param('goalId', ParseUUIDPipe) goalId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
   ) {
-    const milestone = await this.goalsService.completeMilestone(
+    const { milestone, domain, subdomain } = await this.goalsService.completeMilestone(
       user.id,
       goalId,
       milestoneId,
     );
 
-    // Fire-and-forget: update skill level (cache-first, LLM fallback)
+    // Fire-and-forget: update domain/subdomain skill level (cache-first, LLM fallback)
     void this.skillTracker
-      .onMilestoneCompleted(user.id, milestone.title)
+      .onMilestoneCompleted(user.id, milestone.title, domain, subdomain)
       .catch((err: unknown) => {
         this.logger.error(`Skill tracking failed for milestone "${milestone.title}": ${String(err)}`);
       });

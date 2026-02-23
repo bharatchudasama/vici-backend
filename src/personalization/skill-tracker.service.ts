@@ -33,25 +33,38 @@ export class SkillTrackerService {
     private readonly llm: LlmRouterService,
   ) {}
 
-  async onMilestoneCompleted(userId: string, milestoneTitle: string): Promise<void> {
+  /**
+   * @param userId       - the user who completed the milestone
+   * @param milestoneTitle - used for LLM evaluation + cache key
+   * @param domain       - GoalDomain of the parent goal (e.g. 'ENGINEERING')
+   * @param subdomain    - subdomain of the parent goal (e.g. 'full-stack web development'), or ''
+   */
+  async onMilestoneCompleted(
+    userId: string,
+    milestoneTitle: string,
+    domain: string,
+    subdomain: string,
+  ): Promise<void> {
     const normalized = milestoneTitle.toLowerCase().trim();
 
     // ── 1. Cache lookup ───────────────────────────────────────────────────
     const jump = await this.resolveJump(normalized, milestoneTitle);
 
-    // ── 2. Atomic clamped increment (0 ≤ result ≤ 100) ───────────────────
-    const { error } = await this.supabase.admin.rpc('increment_skill_level', {
-      p_user_id: userId,
-      p_jump: jump,
+    // ── 2. Atomic upsert into domain/subdomain skill level (0–100 clamped) ─
+    const { error } = await this.supabase.admin.rpc('increment_domain_skill_level', {
+      p_user_id:   userId,
+      p_domain:    domain,
+      p_subdomain: subdomain,
+      p_jump:      jump,
     });
 
     if (error) {
       this.logger.error(
-        `increment_skill_level failed for user ${userId}: ${error.message}`,
+        `increment_domain_skill_level failed for user ${userId} [${domain}/${subdomain}]: ${error.message}`,
       );
     } else {
       this.logger.log(
-        `skill_level +${jump} for user ${userId} (milestone: "${milestoneTitle}")`,
+        `skill_level[${domain}/${subdomain}] +${jump} for user ${userId} (milestone: "${milestoneTitle}")`,
       );
     }
   }

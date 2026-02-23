@@ -4,6 +4,7 @@ import { MemoryService } from '../memory/memory.service.js';
 import type {
   BuildSystemPromptOptions,
   UserProfileRow,
+  UserSkillLevelRow,
 } from './interfaces/personalization.interface.js';
 
 /**
@@ -37,15 +38,19 @@ export class SystemPromptBuilderService {
     const { userId, goalId, baseSystemPrompt } = options;
 
     // ── Fetch all context sources in parallel ────────────────────────────────
-    const [profileResult, goalResult, memoryResult] = await Promise.allSettled([
+    const [profileResult, skillLevelsResult, goalResult, memoryResult] = await Promise.allSettled([
       this.fetchProfile(userId),
+      this.fetchSkillLevels(userId),
       goalId ? this.fetchGoalContext(userId, goalId) : Promise.resolve(''),
       this.memory.retrieveForContext(userId, { goalId, limit: 15 }),
     ]);
 
     const profileStr =
       profileResult.status === 'fulfilled' && profileResult.value
-        ? this.formatProfile(profileResult.value)
+        ? this.formatProfile(
+            profileResult.value,
+            skillLevelsResult.status === 'fulfilled' ? skillLevelsResult.value : [],
+          )
         : '';
 
     const goalStr =
@@ -66,6 +71,22 @@ export class SystemPromptBuilderService {
   }
 
   // ── Private helpers ──────────────────────────────────────────────────────
+
+  private async fetchSkillLevels(userId: string): Promise<UserSkillLevelRow[]> {
+    const { data, error } = await this.supabase.admin
+      .from('user_skill_levels')
+      .select('domain, subdomain, skill_level')
+      .eq('user_id', userId)
+      .order('domain')
+      .order('subdomain');
+
+    if (error) {
+      this.logger.warn(`fetchSkillLevels failed: ${error.message}`);
+      return [];
+    }
+
+    return (data ?? []) as UserSkillLevelRow[];
+  }
 
   private async fetchProfile(userId: string): Promise<UserProfileRow | null> {
     const { data, error } = await this.supabase.admin
@@ -102,18 +123,24 @@ export class SystemPromptBuilderService {
     return `ACTIVE GOAL: "${g.title}" (${g.domain}${g.subdomain ? ` / ${g.subdomain}` : ''}) — deadline ${g.target_date}`;
   }
 
-  private formatProfile(profile: UserProfileRow): string {
+  private formatProfile(profile: UserProfileRow, skillLevels: UserSkillLevelRow[]): string {
     const lines: string[] = [
       'USER PROFILE (authoritative — these facts override any conflicting memory):',
     ];
 
     if (profile.domain) {
       lines.push(
-        `- Domain: ${profile.domain}${profile.subdomain ? ` / ${profile.subdomain}` : ''}`,
+        `- Primary domain: ${profile.domain}${profile.subdomain ? ` / ${profile.subdomain}` : ''}`,
       );
     }
 
-    lines.push(`- Skill level: ${profile.skill_level}/100`);
+    if (skillLevels.length > 0) {
+      lines.push('- Skill levels by domain:');
+      for (const s of skillLevels) {
+        const label = s.subdomain ? `  ${s.domain} / ${s.subdomain}` : `  ${s.domain}`;
+        lines.push(`${label}: ${s.skill_level}/100`);
+      }
+    }
 
     if (profile.background && profile.background.length > 0) {
       lines.push(`- Background: ${profile.background.join(', ')}`);

@@ -1,14 +1,27 @@
-/** Row from user_profiles table (after migration 000009 — skill_level is INTEGER). */
+/** Row from user_profiles table (skill_level removed — now in user_skill_levels). */
 export interface UserProfileRow {
   user_id: string;
   domain: string | null;
   subdomain: string | null;
-  /** Integer 0–100. Only updated on milestone/phase completion. */
-  skill_level: number;
   learning_style: Record<string, unknown>;
   background: string[];
   energy_patterns: Record<string, unknown>;
   optimal_work_hours: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Row from user_skill_levels table.
+ * One row per (user_id, domain, subdomain) pair.
+ * subdomain='' means domain-level tracking.
+ */
+export interface UserSkillLevelRow {
+  id: string;
+  user_id: string;
+  domain: string;
+  subdomain: string;
+  skill_level: number; // 0-100
   created_at: string;
   updated_at: string;
 }

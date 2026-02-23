@@ -72,6 +72,26 @@ export class AuthService {
     };
   }
 
+  async getMe(user: AuthUser): Promise<{
+    user: AuthUser;
+    skill_levels: Array<{ domain: string; subdomain: string; skill_level: number }>;
+  }> {
+    const { data } = await this.supabase.admin
+      .from('user_skill_levels')
+      .select('domain, subdomain, skill_level')
+      .eq('user_id', user.id)
+      .order('domain')
+      .order('subdomain');
+
+    const skill_levels = (data ?? []) as Array<{
+      domain: string;
+      subdomain: string;
+      skill_level: number;
+    }>;
+
+    return { user, skill_levels };
+  }
+
   async login(
     dto: LoginDto,
   ): Promise<{ accessToken: string; refreshToken: string; user: AuthUser }> {
