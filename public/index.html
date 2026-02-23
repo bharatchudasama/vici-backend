@@ -106,6 +106,21 @@
     <div id="sse-panel">Waiting for goal submission...</div>
   </section>
 
+  <!-- ── Memory ─────────────────────────────────────────────────── -->
+  <section>
+    <h2>Memory (Sprint 2)</h2>
+    <button class="secondary" onclick="listMemory()">GET /api/v1/memory (list active+core)</button>
+    <button class="secondary" onclick="getMemoryContext()">GET /api/v1/memory/context (debug context)</button>
+
+    <label style="margin-top:8px">Milestone Content</label>
+    <input id="milestone-content" placeholder='e.g. "I lost 5kg this month"' />
+    <button class="primary" onclick="logMilestone()">POST /api/v1/memory/milestone</button>
+
+    <label style="margin-top:8px">Memory ID (to delete)</label>
+    <input id="memory-id" placeholder="uuid from list" />
+    <button class="danger" onclick="deleteMemory()">DELETE /api/v1/memory/:id (soft delete)</button>
+  </section>
+
   <!-- ── Goal Operations ─────────────────────────────────────────── -->
   <section>
     <h2>Goal Operations</h2>
@@ -366,6 +381,46 @@
       setChip('error', '❌ Network error');
       panel.textContent += `\nSSE error: ${e.message}`;
     }
+  }
+
+  // ── Memory ────────────────────────────────────────────────────────────
+  async function listMemory() {
+    try {
+      const r = await fetch(`${BASE}/memory`, { headers: headers() });
+      const data = await r.json();
+      log(data);
+      if (Array.isArray(data) && data[0]?.id) {
+        document.getElementById('memory-id').value = data[0].id;
+      }
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  async function getMemoryContext() {
+    try {
+      const r = await fetch(`${BASE}/memory/context`, { headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  async function logMilestone() {
+    const content = document.getElementById('milestone-content').value.trim();
+    if (!content) { log('Enter milestone content'); return; }
+    try {
+      const r = await fetch(`${BASE}/memory/milestone`, {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify({ content }),
+      });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  async function deleteMemory() {
+    const id = document.getElementById('memory-id').value;
+    if (!id) { log('Enter a memory ID'); return; }
+    try {
+      const r = await fetch(`${BASE}/memory/${id}`, { method: 'DELETE', headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
   }
 
   // ── Init ──────────────────────────────────────────────────────────────

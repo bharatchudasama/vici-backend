@@ -5,9 +5,9 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 2
-* **Active Day:** Day 6-7 (Sprint 1 COMPLETE)
-* **Current Task:** Memory Integration — Mem0 SDK, memory_requests migration, /api/v1/memory endpoints
-* **Blockers/Errors:** None. (Fixed: RLS policy gap on goal_phases/milestones, path-to-regexp v8 pattern, SSE silent error swallowing)
+* **Active Day:** Day 8-9 (Day 6-7 COMPLETE)
+* **Current Task:** Personalization Engine — SystemPromptBuilder, inject memory context into LLM calls
+* **Blockers/Errors:** None.
 * **Last Updated:** 2026-02-23
 
 ## **✅ Completed Milestones**
@@ -21,10 +21,14 @@
 * [x] SupabaseModule (global, service role client)
 * [x] SupabaseAuthGuard (JWT → Supabase Auth → users table lookup)
 * [x] AuthModule: POST /auth/register, POST /auth/login, GET /auth/me
-* [x] GoalsModule: full CRUD + Clarity Gate + Feasibility Gate + Domain Inference + SSE Breakdown
-* [x] Prompt Registry: `src/llm/prompts/` (goal-validation, goal-breakdown)
-* [x] Demo UI updated: auth + CRUD + SSE test harness
-* [x] `tsc --noEmit` → 0 errors | `npm run build` → clean
+* [x] GoalsModule: full CRUD + Clarity Gate + Feasibility Gate + Domain Inference + unified SSE (validate + breakdown in one connection)
+* [x] GoalDomain enum expanded to 11 values: ENGINEERING, ENTREPRENEURSHIP, CAREER, LEARNING, EXAM_PREP, ACADEMIA, FITNESS, CREATIVE, FINANCE, PRODUCTIVITY, OTHER
+* [x] Prompt Registry: `src/llm/prompts/` (goal-validation, goal-breakdown, memory-extraction)
+* [x] Demo UI updated: unified create+stream panel, status chips
+* [x] MemoryModule: MemoryExtractorService + MemoryTierService + MemoryService + MemoryController
+* [x] mem0ai SDK installed and wired (apiKey config)
+* [x] GoalsService fires memory extraction (fire-and-forget) after breakdown done event
+* [x] `tsc --noEmit` → 0 errors
 
 ## **🏗️ Architecture Matrix**
 
@@ -53,6 +57,13 @@
 | `src/llm/llm-task-type.enum.ts` | All task types (Tier 1-4 + Embeddings) |
 | `src/llm/prompts/goal-validation.prompt.ts` | Clarity + feasibility + domain inference prompt |
 | `src/llm/prompts/goal-breakdown.prompt.ts` | SSE breakdown prompt (VICI_JSON_START sentinels) |
+| `src/memory/memory.module.ts` | MemoryModule — exports MemoryService |
+| `src/memory/memory.service.ts` | Retrieval + CRUD (list, softDelete, getContextDebug) |
+| `src/memory/memory-extractor.service.ts` | extractAndStore() — density gate → LLM extraction → mem0 → shadow write |
+| `src/memory/memory-tier.service.ts` | Tier resolution, expiry computation, tag building, density gate |
+| `src/memory/memory.controller.ts` | GET /memory, POST /memory/milestone, DELETE /memory/:id, GET /memory/context |
+| `src/memory/interfaces/memory.interface.ts` | MemoryTier, MemorySourceType, StoreMemoryPayload, row types |
+| `src/memory/prompts/memory-extraction.prompt.ts` | Fact extraction prompt (MEMORY_SYNTHESIS, Tier 2) |
 | `public/index.html` | Demo UI — auth + CRUD + SSE test |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
 | `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
@@ -98,7 +109,8 @@ RESEND_API_KEY=
 * [x] users, user_profiles, public_profiles (`20260223000001_init_users.sql`)
 * [x] user_goals, goal_phases, milestones (`20260223000002_init_goals.sql`)
 * [x] RLS policy fix — service_role bypass + INSERT/UPDATE policies (`20260223000003_fix_rls_policies.sql`)
-* [ ] memory_requests
+* [x] goal_domain enum expanded to 11 values (`20260223000004_update_goal_domain.sql`)
+* [x] memory_requests, memory_store, memory_tier enum (`20260223000005_init_memory.sql`)
 * [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
@@ -117,26 +129,42 @@ RESEND_API_KEY=
 | GET | /api/v1/goals/:id | JWT | Get goal + phases + milestones |
 | PATCH | /api/v1/goals/:id | JWT | Update goal |
 | DELETE | /api/v1/goals/:id | JWT | Archive goal (status=abandoned) |
-| GET (SSE) | /api/v1/goals/:id/breakdown | JWT | Stream AI breakdown → persist phases |
+| POST (SSE) | /api/v1/goals | JWT | Validate + stream breakdown in one SSE connection |
+| GET (SSE) | /api/v1/goals/:id/breakdown | JWT | Retry stream AI breakdown → persist phases |
+| GET | /api/v1/memory | JWT | List user's active+core memories |
+| POST | /api/v1/memory/milestone | JWT | Log explicit milestone → triggers extraction (202) |
+| DELETE | /api/v1/memory/:id | JWT | Soft-delete memory (core tier: soft only) |
+| GET | /api/v1/memory/context | JWT | Debug: return current memory context for user |
+
+## **📋 TODO: Tiered Context Injection System**
+
+TODO: Build tiered context injection system — a service that, given a task type and
+user ID, assembles the right memory context to inject into each LLM prompt.
+Different task types need different memory slices (e.g. goal planning needs fitness +
+schedule memories; nudge generation needs habit + mood memories). Also: reference
+normalization — resolve "he", "she", "it" in extracted content using message window
+before storage. Design this before TasksModule begins.
 
 ## **⚙️ Goal Creation Flow (Critical Business Logic)**
 
 ```
-POST /api/v1/goals
+POST /api/v1/goals  →  SSE stream
   ↓
-  1. CLARITY GATE: LLM INTENT_CLASSIFY → is_clear?
-     → false: 400 { code:'GOAL_TOO_VAGUE', options:[3 clarified options + "specify own"] }
+  1. emit {type:'validating'}
+  2. CLARITY + FEASIBILITY + DOMAIN INFERENCE: single LLM call (INTENT_CLASSIFY, Tier 1)
+     → vague:      emit {type:'validation_error', code:'GOAL_TOO_VAGUE', options:[...]}  → close
+     → infeasible: emit {type:'validation_error', code:'GOAL_NOT_FEASIBLE', ...}         → close
   ↓
-  2. FEASIBILITY GATE: same LLM call → is_feasible?
-     → false: 400 { code:'GOAL_NOT_FEASIBLE', message, suggestion }
+  3. QUOTA CHECK → emit {type:'validation_error', code:'QUOTA_EXCEEDED'} → close
   ↓
-  3. DOMAIN INFERENCE: same LLM call → { domain: GoalDomain, subdomain: string }
+  4. INSERT user_goals
+  5. emit {type:'goal_created', goal:{...GoalRow}}
   ↓
-  4. QUOTA CHECK: count active goals vs subscription limit
-     → exceeded: 403 Forbidden
+  6. STREAM BREAKDOWN (Tier 3 Haiku): emit {type:'token', text} × N
   ↓
-  5. INSERT user_goals → return GoalRow
-  (Breakdown is a separate SSE endpoint: GET /goals/:id/breakdown)
+  7. savePlan() → emit {type:'done', goalId, phases:[...]}
+  ↓
+  8. FIRE-AND-FORGET: MemoryService.extractAndStore({sourceType:'goal_created', ...})
 ```
 
 ## **📋 System Prompts Registry**

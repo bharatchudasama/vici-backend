@@ -29,10 +29,11 @@
 
 * Objective: Persistent Memory + Personalization + Reshuffling Engine*
 
-* [ ] **Day 6-7: Memory Integration (Ref: Constitution Sec 2.2)**  
-  * [ ] DB Migration: memory_requests.  
-  * [ ] Integrate mem0 SDK.  
-  * [ ] Implement /api/v1/memory endpoints (Add, Search, Delete).  
+* [x] **Day 6-7: Memory Integration (Ref: Constitution Sec 2.2)**
+  * [x] DB Migration: memory_requests + memory_store + memory_tier enum.
+  * [x] Integrate mem0ai SDK (MemoryExtractorService + MemoryTierService + MemoryService).
+  * [x] Implement /api/v1/memory endpoints (GET list, POST milestone, DELETE :id, GET context).
+  * [x] Wire GoalsService to fire memory extraction after breakdown completes.  
 * [ ] **Day 8-9: Personalization Engine (Ref: Constitution Sec 3.3)**  
   * [ ] Create SystemPromptBuilder service to inject Profile + Memory context.  
   * [ ] Implement personalized LLM response generation wrapper.  

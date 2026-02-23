@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { LlmRouterService } from '../llm/llm-router.service.js';
+import { MemoryService } from '../memory/memory.service.js';
 import { LlmTaskType } from '../llm/llm-task-type.enum.js';
 import {
   GOAL_VALIDATION_SYSTEM,
@@ -33,6 +34,7 @@ export class GoalsService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly llm: LlmRouterService,
+    private readonly memory: MemoryService,
   ) {}
 
   // ── Unified Create + Stream ────────────────────────────────────────────────
@@ -195,8 +197,24 @@ export class GoalsService {
       return;
     }
 
-    const savedPhases = await this.savePlan(goal.id, plan);
+    const savedPhases = await this.savePlan(goal.id, user.id, plan);
+
+    // ── 9. Yield done first, then fire memory extraction (non-blocking) ───
     yield { type: 'done', goalId: goal.id, phases: savedPhases };
+
+    const phasesSummary = savedPhases
+      .map((p) => `Phase ${(p as { phase_number: number }).phase_number}: ${(p as { title: string }).title}`)
+      .join('; ');
+
+    void this.memory.extractAndStore({
+      userId: user.id,
+      sourceType: 'goal_created',
+      sourceId: goal.id,
+      content: `User created goal: "${goal.title}". Domain: ${goal.domain}${goal.subdomain ? ` / ${goal.subdomain}` : ''}. Target: ${goal.target_date}. Plan: ${phasesSummary}`,
+      goalId: goal.id,
+    }).catch((err: unknown) => {
+      this.logger.error(`Memory extraction failed silently: ${String(err)}`);
+    });
   }
 
   // ── Retry breakdown for an existing goal ──────────────────────────────────
@@ -242,7 +260,7 @@ export class GoalsService {
 
     const fullText = tokens.join('');
     const plan = this.extractPlanJson(fullText);
-    const savedPhases = await this.savePlan(goalId, plan);
+    const savedPhases = await this.savePlan(goalId, userId, plan);
     yield { type: 'done', phases: savedPhases };
   }
 
@@ -398,7 +416,7 @@ export class GoalsService {
     }
   }
 
-  private async savePlan(goalId: string, plan: BreakdownPlanJson) {
+  private async savePlan(goalId: string, userId: string, plan: BreakdownPlanJson) {
     const savedPhases = [];
 
     for (const phase of plan.phases) {
@@ -408,6 +426,7 @@ export class GoalsService {
         .from('goal_phases')
         .insert({
           goal_id: goalId,
+          user_id: userId,
           phase_number: phase.phase_number,
           title: phase.title,
           description: phase.description,
@@ -424,6 +443,7 @@ export class GoalsService {
 
       const milestoneInserts = phase.milestones.map((m) => ({
         phase_id: (phaseRow as { id: string }).id,
+        user_id: userId,
         title: m.title,
         description: m.description ?? null,
         effort_score: Math.min(5, Math.max(1, m.effort_score)),

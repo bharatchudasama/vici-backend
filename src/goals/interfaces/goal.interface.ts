@@ -70,6 +70,7 @@ export interface GoalRow {
 export interface PhaseRow {
   id: string;
   goal_id: string;
+  user_id: string;
   phase_number: number;
   title: string;
   description: string | null;
@@ -85,6 +86,7 @@ export interface PhaseRow {
 export interface MilestoneRow {
   id: string;
   phase_id: string;
+  user_id: string;
   title: string;
   description: string | null;
   effort_score: number;

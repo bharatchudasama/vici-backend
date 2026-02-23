@@ -7,6 +7,7 @@ import { SupabaseModule } from './supabase/supabase.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { GoalsModule } from './goals/goals.module.js';
+import { MemoryModule } from './memory/memory.module.js';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { GoalsModule } from './goals/goals.module.js';
     // ── Feature modules ───────────────────────────────────────────────
     AuthModule,
     GoalsModule,
+    MemoryModule,
   ],
   controllers: [AppController],
   providers: [],
