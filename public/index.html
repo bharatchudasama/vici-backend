@@ -30,8 +30,14 @@
     .result-panel{grid-column:1/-1;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:20px}
     .result-panel h2{font-size:0.8rem;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:12px}
     #result{font-family:'Courier New',monospace;font-size:0.78rem;color:#4ade80;white-space:pre-wrap;word-break:break-all;min-height:120px;max-height:420px;overflow-y:auto}
-    #sse-panel{font-family:'Courier New',monospace;font-size:0.78rem;color:#93c5fd;white-space:pre-wrap;word-break:break-all;min-height:100px;max-height:320px;overflow-y:auto;background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:14px;margin-top:8px}
+    #sse-panel{font-family:'Courier New',monospace;font-size:0.78rem;color:#93c5fd;white-space:pre-wrap;word-break:break-all;min-height:100px;max-height:360px;overflow-y:auto;background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:14px;margin-top:8px}
     .jwt-bar{font-size:0.73rem;color:#64748b;background:#0f172a;padding:6px 10px;border-radius:6px;border:1px solid #1e293b;word-break:break-all;max-height:48px;overflow:hidden;cursor:pointer}
+    .status-chip{display:inline-block;font-size:0.7rem;font-weight:600;padding:2px 8px;border-radius:4px;margin-bottom:6px}
+    .chip-validating{background:#1e293b;color:#94a3b8}
+    .chip-created{background:#14532d;color:#86efac}
+    .chip-streaming{background:#1e1b4b;color:#a5b4fc}
+    .chip-done{background:#14532d;color:#86efac}
+    .chip-error{background:#7f1d1d;color:#fca5a5}
     footer{padding:12px 28px;border-top:1px solid #1e293b;font-size:0.72rem;color:#334155;text-align:center}
   </style>
 </head>
@@ -39,7 +45,7 @@
 
 <header>
   <h1>VICI</h1>
-  <span class="badge">Sprint 1 · Day 3-5 · Dev Harness</span>
+  <span class="badge">Sprint 2 · Day 6 · Dev Harness</span>
   <div id="api-status">
     <span class="dot dot-yellow" id="status-dot"></span>
     <span id="status-text">Checking...</span>
@@ -73,17 +79,31 @@
     <div class="jwt-bar" id="jwt-display" onclick="copyJwt()" title="Click to copy">No JWT stored</div>
   </section>
 
-  <!-- ── Create Goal ─────────────────────────────────────────────── -->
-  <section>
-    <h2>Create Goal</h2>
-    <p style="font-size:0.73rem;color:#64748b;margin-bottom:4px">Domain is auto-inferred by LLM. Vague goals return 400 with options.</p>
-    <label>Goal Title</label>
-    <input id="goal-title" placeholder='e.g. "Submit NeurIPS paper on efficient LLMs in 3 months"' />
-    <label>Description (optional)</label>
-    <textarea id="goal-desc" placeholder="Additional context..."></textarea>
-    <label>Target Date</label>
-    <input type="date" id="goal-date" />
-    <button class="primary" onclick="createGoal()">POST /api/v1/goals</button>
+  <!-- ── Create Goal + Auto-Breakdown (unified SSE) ─────────────── -->
+  <section style="grid-column:1/-1">
+    <h2>Create Goal — Validates + Streams Breakdown Automatically (SSE)</h2>
+    <p style="font-size:0.73rem;color:#64748b;margin-bottom:4px">
+      Domain is auto-inferred by LLM from a strict enum. Vague goals return options. Clear goals immediately stream their AI breakdown — no second trigger needed.
+    </p>
+    <div style="display:grid;grid-template-columns:1fr 1fr 200px;gap:10px;align-items:end">
+      <div>
+        <label>Goal Title</label>
+        <input id="goal-title" placeholder='e.g. "Ship a NestJS SaaS MVP in 10 weeks"' />
+      </div>
+      <div>
+        <label>Description (optional)</label>
+        <input id="goal-desc" placeholder="Additional context..." />
+      </div>
+      <div>
+        <label>Target Date</label>
+        <input type="date" id="goal-date" />
+      </div>
+    </div>
+    <button class="primary" onclick="createGoal()" style="max-width:320px">
+      POST /api/v1/goals → Validate + Stream Breakdown
+    </button>
+    <div id="sse-status"></div>
+    <div id="sse-panel">Waiting for goal submission...</div>
   </section>
 
   <!-- ── Goal Operations ─────────────────────────────────────────── -->
@@ -91,23 +111,11 @@
     <h2>Goal Operations</h2>
     <button class="secondary" onclick="listGoals()">GET /api/v1/goals (list all)</button>
 
-    <label style="margin-top:8px">Goal ID</label>
+    <label style="margin-top:8px">Goal ID (auto-filled on create)</label>
     <input id="goal-id" placeholder="uuid from create or list" />
-    <button class="secondary" onclick="getGoal()">GET /api/v1/goals/:id</button>
+    <button class="secondary" onclick="getGoal()">GET /api/v1/goals/:id (with phases)</button>
+    <button class="secondary" onclick="retryBreakdown()">GET /api/v1/goals/:id/breakdown (retry SSE)</button>
     <button class="danger" onclick="archiveGoal()">DELETE /api/v1/goals/:id (archive)</button>
-  </section>
-
-  <!-- ── SSE Breakdown ───────────────────────────────────────────── -->
-  <section style="grid-column:1/-1">
-    <h2>AI Goal Breakdown — SSE Stream (Tier 3 · claude-sonnet-4-5)</h2>
-    <p style="font-size:0.73rem;color:#64748b">Streams a conversational plan summary live, then emits a final JSON payload with phases + milestones.</p>
-    <label>Goal ID</label>
-    <input id="breakdown-id" placeholder="Goal UUID" />
-    <div style="display:flex;gap:8px">
-      <button class="primary" style="flex:1" onclick="startBreakdown()">Start SSE Stream</button>
-      <button class="secondary" style="flex:1" onclick="stopBreakdown()">Stop</button>
-    </div>
-    <div id="sse-panel">Waiting for stream...</div>
   </section>
 
   <!-- ── Response Console ────────────────────────────────────────── -->
@@ -118,29 +126,28 @@
 
 </main>
 
-<footer>VICI v0 · Sprint 1 Day 3-5 · Temporary Dev Harness — Flutter frontend pending</footer>
+<footer>VICI v0 · Sprint 2 · Temporary Dev Harness — Flutter frontend pending</footer>
 
 <script>
   const BASE = '/api/v1';
   let jwt = localStorage.getItem('vici_jwt') ?? '';
-  let es = null;
 
   // ── Utilities ─────────────────────────────────────────────────────────
   function log(obj) {
     document.getElementById('result').textContent =
       typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
   }
-  function headers() {
+  function headers(extra = {}) {
     return {
       'Content-Type': 'application/json',
       ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      ...extra,
     };
   }
   function saveJwt(token) {
     jwt = token;
     localStorage.setItem('vici_jwt', token);
-    const el = document.getElementById('jwt-display');
-    el.textContent = token.slice(0, 60) + '…';
+    document.getElementById('jwt-display').textContent = token.slice(0, 60) + '…';
   }
   function copyJwt() {
     if (jwt) navigator.clipboard.writeText(jwt).then(() => alert('JWT copied!'));
@@ -149,9 +156,9 @@
     document.getElementById('status-dot').className = `dot ${ok ? 'dot-green' : 'dot-red'}`;
     document.getElementById('status-text').textContent = ok ? 'API Online' : 'API Offline';
   }
-  function fillGoalId(id) {
-    document.getElementById('goal-id').value = id;
-    document.getElementById('breakdown-id').value = id;
+  function setChip(type, text) {
+    document.getElementById('sse-status').innerHTML =
+      `<span class="status-chip chip-${type}">${text}</span>`;
   }
 
   // ── Infrastructure ────────────────────────────────────────────────────
@@ -198,29 +205,101 @@
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
-  // ── Goals ─────────────────────────────────────────────────────────────
+  // ── Create Goal (unified SSE — validate + breakdown in one shot) ───────
   async function createGoal() {
-    const title = document.getElementById('goal-title').value;
-    const description = document.getElementById('goal-desc').value || undefined;
+    const title = document.getElementById('goal-title').value.trim();
+    const description = document.getElementById('goal-desc').value.trim() || undefined;
     const target_date = document.getElementById('goal-date').value;
     if (!title || !target_date) { log('Goal title and target date are required'); return; }
+
+    const panel = document.getElementById('sse-panel');
+    panel.textContent = '';
+    setChip('validating', '⏳ Validating...');
+
     try {
-      const r = await fetch(`${BASE}/goals`, {
-        method: 'POST', headers: headers(),
+      const resp = await fetch(`${BASE}/goals`, {
+        method: 'POST',
+        headers: headers({ Accept: 'text/event-stream' }),
         body: JSON.stringify({ title, description, target_date }),
       });
-      const data = await r.json();
-      log(data);
-      if (data.id) fillGoalId(data.id);
-    } catch (e) { log(`Error: ${e.message}`); }
+
+      if (!resp.ok && !resp.headers.get('content-type')?.includes('text/event-stream')) {
+        panel.textContent = `HTTP ${resp.status}: ${await resp.text()}`;
+        setChip('error', '❌ Request failed');
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) { panel.textContent += '\n[stream closed]'; break; }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+
+        for (const part of parts) {
+          if (!part.startsWith('data:')) continue;
+          const raw = part.slice(5).trim();
+          let ev;
+          try { ev = JSON.parse(raw); } catch { continue; }
+
+          if (ev.type === 'validating') {
+            setChip('validating', '⏳ Validating goal...');
+
+          } else if (ev.type === 'validation_error') {
+            setChip('error', '❌ Goal rejected');
+            if (ev.code === 'GOAL_TOO_VAGUE') {
+              panel.textContent = `⚠️ Goal is too vague.\n\n${ev.message}\n\n`;
+              if (ev.options) ev.options.forEach((o, i) => {
+                panel.textContent += `  ${i + 1}. ${o}\n`;
+              });
+            } else if (ev.code === 'GOAL_NOT_FEASIBLE') {
+              panel.textContent = `⚠️ Goal not feasible.\n\n${ev.reason}\n\n💡 Suggestion: ${ev.suggestion}`;
+            } else if (ev.code === 'QUOTA_EXCEEDED') {
+              panel.textContent = `🚫 ${ev.message}`;
+            } else {
+              panel.textContent = `❌ ${JSON.stringify(ev)}`;
+            }
+
+          } else if (ev.type === 'goal_created') {
+            setChip('created', '✅ Goal saved');
+            document.getElementById('goal-id').value = ev.goal.id;
+            panel.textContent = `✅ Goal created (${ev.goal.domain} · ${ev.goal.subdomain ?? 'no subdomain'})\nID: ${ev.goal.id}\n\n--- AI Breakdown streaming ---\n`;
+            setTimeout(() => setChip('streaming', '⚡ Streaming breakdown...'), 100);
+
+          } else if (ev.type === 'token') {
+            panel.textContent += ev.text;
+            panel.scrollTop = panel.scrollHeight;
+
+          } else if (ev.type === 'done') {
+            setChip('done', '✅ Breakdown complete');
+            panel.textContent += '\n\n✅ BREAKDOWN COMPLETE';
+            log({ goalId: ev.goalId, phases: ev.phases });
+
+          } else if (ev.type === 'error') {
+            setChip('error', '❌ Error');
+            panel.textContent += `\n\n❌ Error: ${ev.message}`;
+          }
+        }
+      }
+    } catch (e) {
+      setChip('error', '❌ Network error');
+      panel.textContent = `Network error: ${e.message}`;
+    }
   }
 
+  // ── Goal Operations ────────────────────────────────────────────────────
   async function listGoals() {
     try {
       const r = await fetch(`${BASE}/goals`, { headers: headers() });
       const data = await r.json();
       log(data);
-      if (Array.isArray(data) && data[0]?.id) fillGoalId(data[0].id);
+      if (Array.isArray(data) && data[0]?.id) {
+        document.getElementById('goal-id').value = data[0].id;
+      }
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
@@ -243,33 +322,19 @@
     } catch (e) { log(`Error: ${e.message}`); }
   }
 
-  // ── SSE Breakdown ─────────────────────────────────────────────────────
-  function startBreakdown() {
-    const id = document.getElementById('breakdown-id').value;
+  // ── Retry Breakdown (existing goal) ───────────────────────────────────
+  async function retryBreakdown() {
+    const id = document.getElementById('goal-id').value;
     if (!id) { log('Enter a goal ID first'); return; }
-    if (es) { es.close(); es = null; }
 
     const panel = document.getElementById('sse-panel');
-    panel.textContent = '⏳ Connecting to VICI...\n';
+    panel.textContent = '⏳ Retrying breakdown...\n';
+    setChip('streaming', '⚡ Streaming...');
 
-    // SSE with auth: use EventSource with authorization header via URL param workaround
-    // For the demo harness, we append the JWT as a query param (temporary approach)
-    const url = `${BASE}/goals/${id}/breakdown?token=${encodeURIComponent(jwt)}`;
-    // NOTE: For production, use proper SSE auth (cookie-based or a short-lived ticket).
-    // For now, the guard reads Authorization header; EventSource doesn't support custom headers.
-    // We'll use a fetch-based SSE reader instead:
-    void fetchSSE(`${BASE}/goals/${id}/breakdown`, panel);
-  }
-
-  async function fetchSSE(url, panel) {
     try {
-      const resp = await fetch(url, {
+      const resp = await fetch(`${BASE}/goals/${id}/breakdown`, {
         headers: { Authorization: `Bearer ${jwt}`, Accept: 'text/event-stream' },
       });
-      if (!resp.ok) {
-        panel.textContent = `Error ${resp.status}: ${await resp.text()}`;
-        return;
-      }
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -282,36 +347,33 @@
         for (const part of parts) {
           if (!part.startsWith('data:')) continue;
           const raw = part.slice(5).trim();
-          try {
-            const ev = JSON.parse(raw);
-            if (ev.type === 'token') {
-              panel.textContent += ev.text;
-              panel.scrollTop = panel.scrollHeight;
-            } else if (ev.type === 'done') {
-              panel.textContent += '\n\n✅ BREAKDOWN COMPLETE\n';
-              log({ phases: ev.phases });
-            } else if (ev.type === 'error') {
-              panel.textContent += `\n❌ Error: ${ev.message}`;
-            }
-          } catch { /* ignore malformed event */ }
+          let ev;
+          try { ev = JSON.parse(raw); } catch { continue; }
+          if (ev.type === 'token') {
+            panel.textContent += ev.text;
+            panel.scrollTop = panel.scrollHeight;
+          } else if (ev.type === 'done') {
+            setChip('done', '✅ Done');
+            panel.textContent += '\n\n✅ BREAKDOWN COMPLETE';
+            log({ phases: ev.phases });
+          } else if (ev.type === 'error') {
+            setChip('error', '❌ Error');
+            panel.textContent += `\n❌ ${ev.message}`;
+          }
         }
       }
-    } catch (e) { panel.textContent += `\nSSE error: ${e.message}`; }
-  }
-
-  function stopBreakdown() {
-    if (es) { es.close(); es = null; }
-    document.getElementById('sse-panel').textContent += '\n[stopped by user]';
+    } catch (e) {
+      setChip('error', '❌ Network error');
+      panel.textContent += `\nSSE error: ${e.message}`;
+    }
   }
 
   // ── Init ──────────────────────────────────────────────────────────────
   window.addEventListener('load', () => {
-    if (jwt) {
-      document.getElementById('jwt-display').textContent = jwt.slice(0, 60) + '…';
-    }
-    const today = new Date();
-    today.setMonth(today.getMonth() + 3);
-    document.getElementById('goal-date').value = today.toISOString().slice(0, 10);
+    if (jwt) document.getElementById('jwt-display').textContent = jwt.slice(0, 60) + '…';
+    const d = new Date();
+    d.setMonth(d.getMonth() + 3);
+    document.getElementById('goal-date').value = d.toISOString().slice(0, 10);
     setTimeout(checkHealth, 300);
   });
 </script>

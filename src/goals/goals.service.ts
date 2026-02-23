@@ -1,8 +1,6 @@
 import {
   Injectable,
   Logger,
-  BadRequestException,
-  ForbiddenException,
   NotFoundException,
   InternalServerErrorException,
 } from '@nestjs/common';
@@ -37,41 +35,94 @@ export class GoalsService {
     private readonly llm: LlmRouterService,
   ) {}
 
-  // ── Create ───────────────────────────────────────────────────────────────
+  // ── Unified Create + Stream ────────────────────────────────────────────────
+  /**
+   * Single SSE generator that:
+   *   1. Validates + infers domain (Tier 1 — gpt-4o-mini)
+   *   2a. If vague/infeasible: yields a validation_error event and returns.
+   *   2b. If valid: enforces quota, saves goal, yields goal_created event,
+   *       then immediately streams the AI breakdown (Tier 3 — Haiku).
+   *
+   * Event types emitted:
+   *   {type:'validating'}                           — optional progress signal
+   *   {type:'validation_error', code, ...fields}    — goal rejected; stream ends
+   *   {type:'goal_created', goal:{...GoalRow}}      — goal saved; breakdown starts
+   *   {type:'token', text}                          — live LLM token
+   *   {type:'done', phases:[...]}                   — final persisted plan
+   *   {type:'error', message}                       — unexpected server error
+   */
+  async *createAndStream(
+    user: AuthUser,
+    dto: CreateGoalDto,
+  ): AsyncGenerator<Record<string, unknown>, void, unknown> {
+    // ── 1. Validate + infer domain (single Tier 1 call) ──────────────────
+    yield { type: 'validating' };
 
-  async create(user: AuthUser, dto: CreateGoalDto): Promise<GoalRow> {
-    // 1. Validate goal clarity + feasibility + infer domain (single LLM call)
-    const validation = await this.validateAndInferGoal(
-      dto.title,
-      dto.description,
-      dto.target_date,
-      '', // Memory context injected from Mem0 in Sprint 2
-    );
+    let validation: GoalValidationResult;
+    try {
+      validation = await this.validateAndInferGoal(
+        dto.title,
+        dto.description,
+        dto.target_date,
+        '', // Mem0 context injected in Sprint 2
+      );
+    } catch (err) {
+      this.logger.error(`Validation LLM call failed: ${String(err)}`);
+      yield { type: 'error', message: 'Goal validation service unavailable. Please try again.' };
+      return;
+    }
 
+    // ── 2. Gate: reject vague goals ───────────────────────────────────────
     if (!validation.is_clear) {
-      throw new BadRequestException({
+      yield {
+        type: 'validation_error',
         code: 'GOAL_TOO_VAGUE',
-        message: 'Your goal needs more specificity. Pick one of these or specify your own:',
+        message: 'Your goal needs more specificity. Try one of these or write your own:',
         options: [
           ...(validation.clarification_options ?? []),
           'Let me specify something else',
         ],
-      });
+      };
+      return;
     }
 
+    // ── 3. Gate: reject infeasible goals ──────────────────────────────────
     if (!validation.is_feasible) {
-      throw new BadRequestException({
+      yield {
+        type: 'validation_error',
         code: 'GOAL_NOT_FEASIBLE',
-        message: validation.infeasibility_reason,
+        reason: validation.infeasibility_reason,
         suggestion: validation.infeasibility_suggestion,
-      });
+      };
+      return;
     }
 
-    // 2. Enforce active goal quota
-    await this.enforceQuota(user);
+    // ── 4. Enforce active goal quota ──────────────────────────────────────
+    const limit = ACTIVE_GOAL_QUOTA[user.subscription_tier] ?? 1;
+    if (isFinite(limit)) {
+      const { count, error: countErr } = await this.supabase.admin
+        .from('user_goals')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('status', 'active');
 
-    // 3. Insert goal into DB
-    const { data, error } = await this.supabase.admin
+      if (countErr) {
+        yield { type: 'error', message: 'Failed to check goal quota. Please try again.' };
+        return;
+      }
+
+      if ((count ?? 0) >= limit) {
+        yield {
+          type: 'validation_error',
+          code: 'QUOTA_EXCEEDED',
+          message: `Free tier allows ${limit} active goal. Upgrade to Pro for unlimited goals.`,
+        };
+        return;
+      }
+    }
+
+    // ── 5. Persist goal to DB ─────────────────────────────────────────────
+    const { data: goalRow, error: insertErr } = await this.supabase.admin
       .from('user_goals')
       .insert({
         user_id: user.id,
@@ -85,12 +136,114 @@ export class GoalsService {
       .select()
       .single();
 
-    if (error || !data) {
-      this.logger.error(`Goal insert failed: ${error?.message}`);
-      throw new InternalServerErrorException('Failed to save goal');
+    if (insertErr || !goalRow) {
+      this.logger.error(`Goal insert failed: ${insertErr?.message}`);
+      yield { type: 'error', message: 'Failed to save goal. Please try again.' };
+      return;
     }
 
-    return data as GoalRow;
+    const goal = goalRow as GoalRow;
+
+    // ── 6. Emit goal_created — client can store the goal ID immediately ────
+    yield { type: 'goal_created', goal };
+
+    // ── 7. Stream breakdown (Tier 3) in the same SSE connection ───────────
+    const todayDate = new Date();
+    const todayIso = todayDate.toISOString().slice(0, 10);
+    const deadline = new Date(goal.target_date);
+    const daysUntilDeadline = Math.max(
+      1,
+      Math.ceil((deadline.getTime() - todayDate.getTime()) / 86_400_000),
+    );
+
+    const userMessage = buildGoalBreakdownUserMessage({
+      title: goal.title,
+      description: goal.description ?? undefined,
+      domain: goal.domain,
+      subdomain: goal.subdomain ?? undefined,
+      today: todayIso,
+      targetDate: goal.target_date,
+      daysUntilDeadline,
+      userContext: '', // Mem0 context injected in Sprint 2
+    });
+
+    const tokens: string[] = [];
+
+    try {
+      for await (const token of this.llm.stream({
+        taskType: LlmTaskType.GOAL_BREAKDOWN,
+        systemPrompt: GOAL_BREAKDOWN_SYSTEM,
+        userMessage,
+      })) {
+        tokens.push(token);
+        yield { type: 'token', text: token };
+      }
+    } catch (err) {
+      this.logger.error(`Breakdown stream failed: ${String(err)}`);
+      yield { type: 'error', message: 'AI breakdown failed mid-stream. Your goal was saved — retry breakdown from Goal Operations.' };
+      return;
+    }
+
+    // ── 8. Parse + persist phases/milestones, emit done ───────────────────
+    const fullText = tokens.join('');
+    let plan: BreakdownPlanJson;
+    try {
+      plan = this.extractPlanJson(fullText);
+    } catch (err) {
+      this.logger.error(`Plan JSON parse failed: ${String(err)}`);
+      yield { type: 'error', message: 'AI breakdown returned malformed JSON. Your goal was saved — retry breakdown from Goal Operations.' };
+      return;
+    }
+
+    const savedPhases = await this.savePlan(goal.id, plan);
+    yield { type: 'done', goalId: goal.id, phases: savedPhases };
+  }
+
+  // ── Retry breakdown for an existing goal ──────────────────────────────────
+  /**
+   * Standalone SSE generator for re-streaming breakdown on an existing goal.
+   * Keeps GET /goals/:id/breakdown alive for retry scenarios.
+   */
+  async *streamBreakdown(
+    userId: string,
+    goalId: string,
+  ): AsyncGenerator<Record<string, unknown>, void, unknown> {
+    const goal = await this.findOne(userId, goalId);
+
+    const todayDate = new Date();
+    const todayIso = todayDate.toISOString().slice(0, 10);
+    const deadline = new Date(goal.target_date);
+    const daysUntilDeadline = Math.max(
+      1,
+      Math.ceil((deadline.getTime() - todayDate.getTime()) / 86_400_000),
+    );
+
+    const userMessage = buildGoalBreakdownUserMessage({
+      title: goal.title,
+      description: goal.description ?? undefined,
+      domain: goal.domain,
+      subdomain: goal.subdomain ?? undefined,
+      today: todayIso,
+      targetDate: goal.target_date,
+      daysUntilDeadline,
+      userContext: '',
+    });
+
+    const tokens: string[] = [];
+
+    for await (const token of this.llm.stream({
+      taskType: LlmTaskType.GOAL_BREAKDOWN,
+      systemPrompt: GOAL_BREAKDOWN_SYSTEM,
+      userMessage,
+    })) {
+      tokens.push(token);
+      yield { type: 'token', text: token };
+    }
+
+    const fullText = tokens.join('');
+    const plan = this.extractPlanJson(fullText);
+    const savedPhases = await this.savePlan(goalId, plan);
+    yield { type: 'done', phases: savedPhases };
   }
 
   // ── Read ─────────────────────────────────────────────────────────────────
@@ -145,7 +298,6 @@ export class GoalsService {
   // ── Update ───────────────────────────────────────────────────────────────
 
   async update(userId: string, goalId: string, dto: UpdateGoalDto): Promise<GoalRow> {
-    // Verify ownership first
     await this.findOne(userId, goalId);
 
     const { data, error } = await this.supabase.admin
@@ -182,59 +334,6 @@ export class GoalsService {
     return { message: 'Goal archived successfully' };
   }
 
-  // ── AI Breakdown (SSE) ────────────────────────────────────────────────────
-
-  /**
-   * AsyncGenerator that yields plain SSE payload objects.
-   * { type: 'token', text } — live token
-   * { type: 'done', phases } — final persisted plan
-   */
-  async *streamBreakdown(
-    userId: string,
-    goalId: string,
-  ): AsyncGenerator<Record<string, unknown>, void, unknown> {
-    const goal = await this.findOne(userId, goalId);
-
-    const today = new Date();
-    const deadline = new Date(goal.target_date);
-    const daysUntilDeadline = Math.max(
-      1,
-      Math.ceil((deadline.getTime() - today.getTime()) / 86_400_000),
-    );
-
-    const userMessage = buildGoalBreakdownUserMessage({
-      title: goal.title,
-      description: goal.description ?? undefined,
-      domain: goal.domain,
-      subdomain: goal.subdomain ?? undefined,
-      targetDate: goal.target_date,
-      daysUntilDeadline,
-      userContext: '', // Mem0 context injected in Sprint 2
-    });
-
-    const tokens: string[] = [];
-
-    // Stream each token to the SSE client
-    for await (const token of this.llm.stream({
-      taskType: LlmTaskType.GOAL_BREAKDOWN,
-      systemPrompt: GOAL_BREAKDOWN_SYSTEM,
-      userMessage,
-    })) {
-      tokens.push(token);
-      yield { type: 'token', text: token };
-    }
-
-    // Parse the JSON plan from the accumulated response
-    const fullText = tokens.join('');
-    const plan = this.extractPlanJson(fullText);
-
-    // Persist phases + milestones to DB
-    const savedPhases = await this.savePlan(goalId, plan);
-
-    // Emit final done event with the saved plan
-    yield { type: 'done', phases: savedPhases };
-  }
-
   // ── Private helpers ───────────────────────────────────────────────────────
 
   private async validateAndInferGoal(
@@ -250,22 +349,15 @@ export class GoalsService {
       userMemoryContext,
     );
 
-    let raw: string;
-    try {
-      raw = await this.llm.complete({
-        taskType: LlmTaskType.INTENT_CLASSIFY,
-        systemPrompt: GOAL_VALIDATION_SYSTEM,
-        userMessage,
-        maxTokens: 1024,
-      });
-    } catch (err) {
-      this.logger.error(`LLM validation call failed: ${String(err)}`);
-      throw new InternalServerErrorException('Goal validation service unavailable');
-    }
+    const raw = await this.llm.complete({
+      taskType: LlmTaskType.INTENT_CLASSIFY,
+      systemPrompt: GOAL_VALIDATION_SYSTEM,
+      userMessage,
+      maxTokens: 1024,
+    });
 
     let result: GoalValidationResult;
     try {
-      // Strip markdown code fences if model wraps output anyway
       const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
       result = JSON.parse(jsonStr) as GoalValidationResult;
     } catch {
@@ -280,27 +372,6 @@ export class GoalsService {
     }
 
     return result;
-  }
-
-  private async enforceQuota(user: AuthUser): Promise<void> {
-    const limit = ACTIVE_GOAL_QUOTA[user.subscription_tier] ?? 1;
-    if (!isFinite(limit)) return; // Pro/Team/Enterprise — no limit
-
-    const { count, error } = await this.supabase.admin
-      .from('user_goals')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .eq('status', 'active');
-
-    if (error) {
-      throw new InternalServerErrorException('Failed to check goal quota');
-    }
-
-    if ((count ?? 0) >= limit) {
-      throw new ForbiddenException(
-        `Free tier allows ${limit} active goal. Upgrade to Pro for unlimited goals.`,
-      );
-    }
   }
 
   private extractPlanJson(fullText: string): BreakdownPlanJson {
@@ -331,7 +402,6 @@ export class GoalsService {
     const savedPhases = [];
 
     for (const phase of plan.phases) {
-      // Cap at 52 phases
       if (phase.phase_number > 52) break;
 
       const { data: phaseRow, error: phaseError } = await this.supabase.admin
@@ -373,5 +443,4 @@ export class GoalsService {
 
     return savedPhases;
   }
-
 }

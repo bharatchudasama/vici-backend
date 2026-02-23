@@ -11,7 +11,8 @@ import type {
 
 // ── Model identifiers (locked in architecture) ────────────────────────────
 const OPENAI_CHAT_MODEL = 'gpt-4o-mini'; // Tier 1 & 2
-const ANTHROPIC_CHAT_MODEL = 'claude-sonnet-4-5'; // Tier 3 & 4
+// TODO(prod): switch back to 'claude-sonnet-4-5' before launch
+const ANTHROPIC_CHAT_MODEL = 'claude-haiku-4-5-20251001'; // Tier 3 & 4 (Haiku for testing)
 const OPENAI_EMBEDDING_MODEL = 'text-embedding-3-small'; // Embeddings
 
 // ── Routing sets ─────────────────────────────────────────────────────────

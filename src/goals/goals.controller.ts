@@ -25,11 +25,46 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
 export class GoalsController {
   constructor(private readonly goalsService: GoalsService) {}
 
-  /** POST /api/v1/goals */
+  /**
+   * POST /api/v1/goals  (Server-Sent Events)
+   *
+   * Unified create + breakdown in one SSE connection.
+   * The client sends the goal payload; the server:
+   *   1. Validates + infers domain (Tier 1, fast)
+   *   2a. Emits {type:'validation_error', code, ...} and closes on failure
+   *   2b. On success: saves goal, emits {type:'goal_created', goal:{...}},
+   *       then immediately streams the AI breakdown tokens,
+   *       finally emits {type:'done', goalId, phases:[...]}
+   *
+   * Client must read this as an SSE stream (via fetch + ReadableStream reader),
+   * NOT as a plain JSON response.
+   */
   @Post()
-  @HttpCode(HttpStatus.CREATED)
-  create(@CurrentUser() user: AuthUser, @Body() dto: CreateGoalDto) {
-    return this.goalsService.create(user, dto);
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateGoalDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache,no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const send = (payload: Record<string, unknown>): void => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      for await (const event of this.goalsService.createAndStream(user, dto)) {
+        send(event);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      send({ type: 'error', message });
+    }
+
+    res.end();
   }
 
   /** GET /api/v1/goals */
@@ -41,13 +76,8 @@ export class GoalsController {
   /**
    * GET /api/v1/goals/:id/breakdown  (Server-Sent Events)
    *
-   * Must be declared BEFORE the generic :id route so NestJS
-   * doesn't treat "breakdown" as a UUID.
-   *
-   * Streams two event types:
-   *   data: {"type":"token","text":"..."}   — live LLM tokens
-   *   data: {"type":"done","phases":[...]}  — final persisted plan
-   *   data: {"type":"error","message":"..."} — on failure
+   * Retry endpoint — re-streams breakdown for an already-created goal.
+   * Declared BEFORE :id route so "breakdown" is not treated as a UUID.
    */
   @Get(':id/breakdown')
   async breakdown(

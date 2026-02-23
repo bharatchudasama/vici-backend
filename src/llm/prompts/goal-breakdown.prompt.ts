@@ -58,16 +58,18 @@ export function buildGoalBreakdownUserMessage(params: {
   description: string | undefined;
   domain: string;
   subdomain: string | undefined;
+  today: string;          // ISO date e.g. "2026-02-23" — server-authoritative
   targetDate: string;
   daysUntilDeadline: number;
   userContext: string;
 }): string {
-  const { title, description, domain, subdomain, targetDate, daysUntilDeadline, userContext } = params;
+  const { title, description, domain, subdomain, today, targetDate, daysUntilDeadline, userContext } = params;
 
   return [
     `Goal: "${title}"`,
     description ? `Additional context: "${description}"` : '',
     `Domain: ${domain}${subdomain ? ` / ${subdomain}` : ''}`,
+    `Start date (today): ${today}`,
     `Deadline: ${targetDate} (${daysUntilDeadline} days from today)`,
     '',
     'User Context (personalize the plan to this person):',
