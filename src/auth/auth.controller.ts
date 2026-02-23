@@ -36,6 +36,6 @@ export class AuthController {
   @Get('me')
   @UseGuards(SupabaseAuthGuard)
   getMe(@CurrentUser() user: AuthUser) {
-    return { user };
+    return this.authService.getMe(user);
   }
 }

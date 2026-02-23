@@ -30,9 +30,10 @@
 * [x] GoalsService fires memory extraction (fire-and-forget) after breakdown done event
 * [x] PersonalizationModule: SystemPromptBuilderService + SkillTrackerService
 * [x] PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete — marks complete, fires skill update + memory extraction
-* [x] activity_level_cache table — normalised cache for milestone→skill jump (prevents duplicate LLM calls)
-* [x] increment_skill_level() Postgres function — atomic clamped update (0–100)
-* [x] user_profiles.skill_level migrated from TEXT enum → INTEGER 0–100 (beginner=10, intermediate=50, expert=80)
+* [x] activity_level_cache table — semantic cache (pgvector cosine similarity > 0.85) for milestone→skill jump; "Run 5k" and "Run 5 kilometers" hit the same entry
+* [x] increment_domain_skill_level() Postgres function — atomic upsert into user_skill_levels clamped 0–100
+* [x] user_skill_levels table — per (user_id, domain, subdomain) skill level replaces global integer
+* [x] pgvector extension + embedding vector(1536) on activity_level_cache + match_activities() function + HNSW index
 * [x] SKILL_LEVEL_EVAL task type added (Tier 1, gpt-4o-mini)
 * [x] `tsc --noEmit` → 0 errors
 
@@ -126,6 +127,9 @@ RESEND_API_KEY=
 * [x] harden all table RLS + memory_store SELECT excludes is_deleted=true (`20260223000007_harden_rls.sql`)
 * [x] denormalize user_id onto goal_phases + milestones, O(1) RLS (`20260223000008_denormalize_user_id.sql`)
 * [x] skill_level TEXT→INTEGER, activity_level_cache, increment_skill_level() (`20260223000009_personalization.sql`)
+* [x] DROP skill_level from user_profiles, CREATE user_skill_levels (domain+subdomain), increment_domain_skill_level() (`20260223000010_domain_skill_levels.sql`)
+* [x] RLS for user_skill_levels (`20260223000011_skill_levels_rls.sql`)
+* [x] pgvector, embedding vector(1536) on activity_level_cache, match_activities() HNSW (`20260223000012_activity_cache_embeddings.sql`)
 * [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
