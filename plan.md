@@ -34,9 +34,13 @@
   * [x] Integrate mem0ai SDK (MemoryExtractorService + MemoryTierService + MemoryService).
   * [x] Implement /api/v1/memory endpoints (GET list, POST milestone, DELETE :id, GET context).
   * [x] Wire GoalsService to fire memory extraction after breakdown completes.  
-* [ ] **Day 8-9: Personalization Engine (Ref: Constitution Sec 3.3)**  
-  * [ ] Create SystemPromptBuilder service to inject Profile + Memory context.  
-  * [ ] Implement personalized LLM response generation wrapper.  
+* [x] **Day 8-9: Personalization Engine (Ref: Constitution Sec 3.3)**
+  * [x] Migration 000009: skill_level TEXT→INTEGER 0-100, activity_level_cache table, increment_skill_level() function.
+  * [x] Create SystemPromptBuilderService — assembles profile + goal + mem0 context (DB profile always wins).
+  * [x] Create SkillTrackerService — milestone completion → activity_level_cache (cache-first, LLM fallback) → atomic skill_level update.
+  * [x] PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete endpoint wired with fire-and-forget skill tracking + memory extraction.
+  * [x] SKILL_LEVEL_EVAL task type added (Tier 1, gpt-4o-mini).
+  * [x] PersonalizationModule exported for use by future Chat/Interaction endpoints.
 * [ ] **Day 10: Adaptive Reshuffling (Ref: Constitution Sec 1.5)**  
   * [ ] Implement stagnation detection (Upstash/BullMQ stateless cron).  
   * [ ] Build Context-Aware Reshuffling LLM prompt logic (energy, calendar constraints).  

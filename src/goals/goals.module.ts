@@ -4,12 +4,14 @@ import { GoalsService } from './goals.service.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { MemoryModule } from '../memory/memory.module.js';
+import { PersonalizationModule } from '../personalization/personalization.module.js';
 
 @Module({
   imports: [
-    LlmModule,    // Provides LlmRouterService
-    AuthModule,   // Provides SupabaseAuthGuard
-    MemoryModule, // Provides MemoryService for post-breakdown extraction
+    LlmModule,              // Provides LlmRouterService
+    AuthModule,             // Provides SupabaseAuthGuard
+    MemoryModule,           // Provides MemoryService for post-breakdown extraction
+    PersonalizationModule,  // Provides SkillTrackerService + SystemPromptBuilderService
   ],
   controllers: [GoalsController],
   providers: [GoalsService],

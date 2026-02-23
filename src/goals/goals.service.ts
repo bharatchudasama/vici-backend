@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   InternalServerErrorException,
+  BadRequestException,
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { LlmRouterService } from '../llm/llm-router.service.js';
@@ -24,6 +25,7 @@ import {
   ACTIVE_GOAL_QUOTA,
   type GoalValidationResult,
   type GoalRow,
+  type MilestoneRow,
   type BreakdownPlanJson,
 } from './interfaces/goal.interface.js';
 
@@ -350,6 +352,69 @@ export class GoalsService {
     }
 
     return { message: 'Goal archived successfully' };
+  }
+
+  // ── Milestone completion ──────────────────────────────────────────────────
+
+  /**
+   * Marks a milestone as completed and returns the updated row.
+   * Validates that the milestone belongs to the given goal AND user.
+   * Fires memory extraction as fire-and-forget after marking complete.
+   */
+  async completeMilestone(
+    userId: string,
+    goalId: string,
+    milestoneId: string,
+  ): Promise<MilestoneRow> {
+    // Ownership check: milestone must belong to a phase of this goal + this user
+    const { data: ms, error: fetchErr } = await this.supabase.admin
+      .from('milestones')
+      .select('*, goal_phases!inner(goal_id)')
+      .eq('id', milestoneId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (fetchErr || !ms) {
+      throw new NotFoundException(`Milestone ${milestoneId} not found`);
+    }
+
+    const milestone = ms as MilestoneRow & { goal_phases: { goal_id: string } };
+
+    if (milestone.goal_phases.goal_id !== goalId) {
+      throw new NotFoundException(`Milestone ${milestoneId} not found`);
+    }
+
+    if (milestone.completed) {
+      throw new BadRequestException('Milestone is already completed');
+    }
+
+    // Mark completed
+    const { data: updated, error: updateErr } = await this.supabase.admin
+      .from('milestones')
+      .update({ completed: true, completed_at: new Date().toISOString() })
+      .eq('id', milestoneId)
+      .eq('user_id', userId)
+      .select()
+      .single();
+
+    if (updateErr || !updated) {
+      this.logger.error(`Milestone update failed: ${updateErr?.message}`);
+      throw new InternalServerErrorException('Failed to complete milestone');
+    }
+
+    const completedMs = updated as MilestoneRow;
+
+    // Fire-and-forget memory extraction
+    void this.memory.extractAndStore({
+      userId,
+      sourceType: 'milestone',
+      content: `Completed milestone: "${completedMs.title}"`,
+      goalId,
+    }).catch((err: unknown) => {
+      this.logger.error(`Memory extraction after milestone failed: ${String(err)}`);
+    });
+
+    return completedMs;
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────

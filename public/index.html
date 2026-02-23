@@ -45,7 +45,7 @@
 
 <header>
   <h1>VICI</h1>
-  <span class="badge">Sprint 2 · Day 6 · Dev Harness</span>
+  <span class="badge">Sprint 2 · Day 8-9 · Dev Harness</span>
   <div id="api-status">
     <span class="dot dot-yellow" id="status-dot"></span>
     <span id="status-text">Checking...</span>
@@ -133,6 +133,23 @@
     <button class="danger" onclick="archiveGoal()">DELETE /api/v1/goals/:id (archive)</button>
   </section>
 
+  <!-- ── Personalization: Milestone Completion + Skill Level ───────── -->
+  <section>
+    <h2>Personalization (Sprint 2 Day 8-9)</h2>
+    <button class="secondary" onclick="getProfile()">GET /api/v1/auth/me (skill_level)</button>
+
+    <label style="margin-top:8px">Goal ID (auto-filled on create)</label>
+    <input id="perf-goal-id" placeholder="uuid — copy from Goal Operations" />
+    <label>Milestone ID</label>
+    <input id="perf-milestone-id" placeholder="uuid from GET /goals/:id phases" />
+    <button class="primary" onclick="completeMilestone()">
+      PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete
+    </button>
+    <p style="font-size:0.7rem;color:#64748b;margin-top:4px">
+      Marks milestone done → triggers skill_level update (cache-first, LLM fallback) + memory extraction.
+    </p>
+  </section>
+
   <!-- ── Response Console ────────────────────────────────────────── -->
   <div class="result-panel">
     <h2>API Response Console</h2>
@@ -141,7 +158,7 @@
 
 </main>
 
-<footer>VICI v0 · Sprint 2 · Temporary Dev Harness — Flutter frontend pending</footer>
+<footer>VICI v0 · Sprint 2 Day 8-9 · Personalization Engine — Flutter frontend pending</footer>
 
 <script>
   const BASE = '/api/v1';
@@ -282,6 +299,7 @@
           } else if (ev.type === 'goal_created') {
             setChip('created', '✅ Goal saved');
             document.getElementById('goal-id').value = ev.goal.id;
+            document.getElementById('perf-goal-id').value = ev.goal.id;
             panel.textContent = `✅ Goal created (${ev.goal.domain} · ${ev.goal.subdomain ?? 'no subdomain'})\nID: ${ev.goal.id}\n\n--- AI Breakdown streaming ---\n`;
             setTimeout(() => setChip('streaming', '⚡ Streaming breakdown...'), 100);
 
@@ -420,6 +438,33 @@
     try {
       const r = await fetch(`${BASE}/memory/${id}`, { method: 'DELETE', headers: headers() });
       log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  // ── Personalization ───────────────────────────────────────────────────
+  async function getProfile() {
+    try {
+      const r = await fetch(`${BASE}/auth/me`, { headers: headers() });
+      const data = await r.json();
+      log(data);
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  async function completeMilestone() {
+    const goalId = document.getElementById('perf-goal-id').value.trim()
+      || document.getElementById('goal-id').value.trim();
+    const milestoneId = document.getElementById('perf-milestone-id').value.trim();
+    if (!goalId || !milestoneId) { log('Enter both Goal ID and Milestone ID'); return; }
+    try {
+      const r = await fetch(`${BASE}/goals/${goalId}/milestones/${milestoneId}/complete`, {
+        method: 'PATCH', headers: headers(),
+      });
+      const data = await r.json();
+      log(data);
+      if (data.completed) {
+        document.getElementById('result').textContent +=
+          '\n\n✅ Milestone marked complete. Skill level update + memory extraction running in background.';
+      }
     } catch (e) { log(`Error: ${e.message}`); }
   }
 

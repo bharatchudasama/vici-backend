@@ -5,8 +5,8 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 2
-* **Active Day:** Day 8-9 (Day 6-7 COMPLETE)
-* **Current Task:** Personalization Engine — SystemPromptBuilder, inject memory context into LLM calls
+* **Active Day:** Day 10 (Day 8-9 COMPLETE)
+* **Current Task:** Adaptive Reshuffling Engine
 * **Blockers/Errors:** None.
 * **Last Updated:** 2026-02-23
 
@@ -28,6 +28,12 @@
 * [x] MemoryModule: MemoryExtractorService + MemoryTierService + MemoryService + MemoryController
 * [x] mem0ai SDK installed and wired (apiKey config)
 * [x] GoalsService fires memory extraction (fire-and-forget) after breakdown done event
+* [x] PersonalizationModule: SystemPromptBuilderService + SkillTrackerService
+* [x] PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete — marks complete, fires skill update + memory extraction
+* [x] activity_level_cache table — normalised cache for milestone→skill jump (prevents duplicate LLM calls)
+* [x] increment_skill_level() Postgres function — atomic clamped update (0–100)
+* [x] user_profiles.skill_level migrated from TEXT enum → INTEGER 0–100 (beginner=10, intermediate=50, expert=80)
+* [x] SKILL_LEVEL_EVAL task type added (Tier 1, gpt-4o-mini)
 * [x] `tsc --noEmit` → 0 errors
 
 ## **🏗️ Architecture Matrix**
@@ -64,7 +70,12 @@
 | `src/memory/memory.controller.ts` | GET /memory, POST /memory/milestone, DELETE /memory/:id, GET /memory/context |
 | `src/memory/interfaces/memory.interface.ts` | MemoryTier, MemorySourceType, StoreMemoryPayload, row types |
 | `src/memory/prompts/memory-extraction.prompt.ts` | Fact extraction prompt (MEMORY_SYNTHESIS, Tier 2) |
-| `public/index.html` | Demo UI — auth + CRUD + SSE test |
+| `src/personalization/personalization.module.ts` | PersonalizationModule — exports SystemPromptBuilderService + SkillTrackerService |
+| `src/personalization/system-prompt-builder.service.ts` | Assembles profile + goal + memory context into augmented system prompt |
+| `src/personalization/skill-tracker.service.ts` | Milestone completion → activity_level_cache → increment_skill_level() |
+| `src/personalization/interfaces/personalization.interface.ts` | UserProfileRow, ActivityLevelCacheRow, SkillLevelEvalResult, BuildSystemPromptOptions |
+| `src/llm/prompts/skill-level.prompt.ts` | SKILL_LEVEL_EVAL prompt — milestone title → level_jump JSON (1-10) |
+| `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
 | `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
 | `supabase/migrations/20260223000003_fix_rls_policies.sql` | service_role bypass policies + user INSERT/UPDATE policies for goal_phases, milestones |
@@ -98,7 +109,7 @@ RESEND_API_KEY=
 
 | Tier | Task Type | Model | Provider | UX Pattern |
 | :---- | :---- | :---- | :---- | :---- |
-| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT | gpt-4o-mini | OpenAI | Instant |
+| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL | gpt-4o-mini | OpenAI | Instant |
 | **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT | gpt-4o-mini | OpenAI | Standard |
 | **Tier 3** | GOAL_BREAKDOWN, PLAN_RESHUFFLE, GROWTH_SCORE_QUALITY | claude-sonnet-4-5 | Anthropic | **SSE stream** |
 | **Tier 4** | AGENTIC_EMAIL, AGENTIC_DOCUMENT, AGENTIC_RESEARCH | claude-sonnet-4-5 + tools | Anthropic | **202 → BullMQ** |
@@ -111,6 +122,10 @@ RESEND_API_KEY=
 * [x] RLS policy fix — service_role bypass + INSERT/UPDATE policies (`20260223000003_fix_rls_policies.sql`)
 * [x] goal_domain enum expanded to 11 values (`20260223000004_update_goal_domain.sql`)
 * [x] memory_requests, memory_store, memory_tier enum (`20260223000005_init_memory.sql`)
+* [x] memory table RLS fix (`20260223000006_fix_memory_rls.sql`)
+* [x] harden all table RLS + memory_store SELECT excludes is_deleted=true (`20260223000007_harden_rls.sql`)
+* [x] denormalize user_id onto goal_phases + milestones, O(1) RLS (`20260223000008_denormalize_user_id.sql`)
+* [x] skill_level TEXT→INTEGER, activity_level_cache, increment_skill_level() (`20260223000009_personalization.sql`)
 * [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
@@ -135,6 +150,7 @@ RESEND_API_KEY=
 | POST | /api/v1/memory/milestone | JWT | Log explicit milestone → triggers extraction (202) |
 | DELETE | /api/v1/memory/:id | JWT | Soft-delete memory (core tier: soft only) |
 | GET | /api/v1/memory/context | JWT | Debug: return current memory context for user |
+| PATCH | /api/v1/goals/:goalId/milestones/:milestoneId/complete | JWT | Mark milestone complete → skill update + memory extraction |
 
 ## **📋 TODO: Tiered Context Injection System**
 
@@ -175,6 +191,7 @@ POST /api/v1/goals  →  SSE stream
 | :---- | :---- | :---- |
 | `src/llm/prompts/goal-validation.prompt.ts` | GoalsService.validateAndInferGoal() | INTENT_CLASSIFY (Tier 1) |
 | `src/llm/prompts/goal-breakdown.prompt.ts` | GoalsService.streamBreakdown() | GOAL_BREAKDOWN (Tier 3, SSE) |
+| `src/llm/prompts/skill-level.prompt.ts` | SkillTrackerService.evaluateAndCache() | SKILL_LEVEL_EVAL (Tier 1) |
 
 ## **📦 Installed Packages**
 

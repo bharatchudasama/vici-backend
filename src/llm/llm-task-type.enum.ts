@@ -14,6 +14,7 @@ export enum LlmTaskType {
   MEMORY_DENSITY_GATE = 'MEMORY_DENSITY_GATE', // "1" = store, "0" = discard
   INTENT_CLASSIFY = 'INTENT_CLASSIFY', // classify user intent
   NUDGE_TEXT = 'NUDGE_TEXT', // short motivational nudge
+  SKILL_LEVEL_EVAL = 'SKILL_LEVEL_EVAL', // evaluate milestone → integer skill jump (1-10)
 
   // ── Tier 2: Standard interactions (OpenAI gpt-4o-mini) ───────────────────
   CHAT_RESPONSE = 'CHAT_RESPONSE', // conversational reply

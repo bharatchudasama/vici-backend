@@ -8,6 +8,7 @@ import { LlmModule } from './llm/llm.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { GoalsModule } from './goals/goals.module.js';
 import { MemoryModule } from './memory/memory.module.js';
+import { PersonalizationModule } from './personalization/personalization.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { MemoryModule } from './memory/memory.module.js';
     AuthModule,
     GoalsModule,
     MemoryModule,
+    PersonalizationModule,
   ],
   controllers: [AppController],
   providers: [],

@@ -11,11 +11,13 @@ import {
   HttpCode,
   HttpStatus,
   Res,
+  Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { GoalsService } from './goals.service.js';
 import { CreateGoalDto } from './dto/create-goal.dto.js';
 import { UpdateGoalDto } from './dto/update-goal.dto.js';
+import { SkillTrackerService } from '../personalization/skill-tracker.service.js';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
@@ -23,7 +25,12 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
 @Controller('goals')
 @UseGuards(SupabaseAuthGuard)
 export class GoalsController {
-  constructor(private readonly goalsService: GoalsService) {}
+  private readonly logger = new Logger(GoalsController.name);
+
+  constructor(
+    private readonly goalsService: GoalsService,
+    private readonly skillTracker: SkillTrackerService,
+  ) {}
 
   /**
    * POST /api/v1/goals  (Server-Sent Events)
@@ -134,5 +141,35 @@ export class GoalsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.goalsService.archive(user.id, id);
+  }
+
+  /**
+   * PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete
+   *
+   * Marks a milestone as completed. Side effects (fire-and-forget):
+   *   - SkillTrackerService updates user skill_level (via activity_level_cache + LLM)
+   *   - MemoryService extracts and stores the completion as a memory fact
+   */
+  @Patch(':goalId/milestones/:milestoneId/complete')
+  @HttpCode(HttpStatus.OK)
+  async completeMilestone(
+    @CurrentUser() user: AuthUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+  ) {
+    const milestone = await this.goalsService.completeMilestone(
+      user.id,
+      goalId,
+      milestoneId,
+    );
+
+    // Fire-and-forget: update skill level (cache-first, LLM fallback)
+    void this.skillTracker
+      .onMilestoneCompleted(user.id, milestone.title)
+      .catch((err: unknown) => {
+        this.logger.error(`Skill tracking failed for milestone "${milestone.title}": ${String(err)}`);
+      });
+
+    return milestone;
   }
 }

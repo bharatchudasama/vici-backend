@@ -20,6 +20,7 @@ const OPENAI_TASK_TYPES = new Set<LlmTaskType>([
   LlmTaskType.MEMORY_DENSITY_GATE,
   LlmTaskType.INTENT_CLASSIFY,
   LlmTaskType.NUDGE_TEXT,
+  LlmTaskType.SKILL_LEVEL_EVAL,
   LlmTaskType.CHAT_RESPONSE,
   LlmTaskType.MEMORY_SYNTHESIS,
   LlmTaskType.INSIGHT_GENERATION,
