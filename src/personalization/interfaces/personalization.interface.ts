@@ -32,7 +32,22 @@ export interface ActivityLevelCacheRow {
   activity_name_normalized: string;
   /** Integer 1–10 evaluated by LLM on first encounter, cached for all subsequent. */
   level_jump_value: number;
+  /**
+   * pgvector embedding (text-embedding-3-small, 1536 dims).
+   * Returned as a string by Supabase JS client: '[0.1,0.2,...]'.
+   * Null for legacy rows inserted before migration 000012.
+   */
+  embedding: string | null;
   created_at: string;
+}
+
+/** Row returned by the match_activities() Postgres function. */
+export interface ActivityCacheMatch {
+  id: string;
+  activity_name_normalized: string;
+  level_jump_value: number;
+  /** Cosine similarity score, 0–1. Always > the threshold passed to match_activities(). */
+  similarity: number;
 }
 
 /** JSON returned by the SKILL_LEVEL_EVAL LLM call. */

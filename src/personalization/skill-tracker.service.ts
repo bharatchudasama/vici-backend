@@ -7,22 +7,29 @@ import {
   buildSkillLevelEvalUserMessage,
 } from '../llm/prompts/skill-level.prompt.js';
 import type {
-  ActivityLevelCacheRow,
+  ActivityCacheMatch,
   SkillLevelEvalResult,
 } from './interfaces/personalization.interface.js';
+
+/** Cosine similarity threshold for semantic cache hits (0–1). */
+const SIMILARITY_THRESHOLD = 0.85;
 
 /**
  * SkillTrackerService
  *
- * Handles milestone completion → skill level update pipeline:
- *   1. Normalize milestone title (lowercase + trim)
- *   2. Check activity_level_cache for existing jump value (O(1) lookup)
- *   3. If cache miss: call SKILL_LEVEL_EVAL LLM (Tier 1, gpt-4o-mini), cache result
- *   4. Apply atomic clamped increment to user_profiles.skill_level via
- *      increment_skill_level() Postgres function (no read-modify-write race)
+ * Milestone completion → domain/subdomain skill level update pipeline:
  *
- * Always called fire-and-forget from GoalsController — failures are logged
- * but never surface to the client.
+ *   1. Embed the milestone title with text-embedding-3-small (1536 dims)
+ *   2. Query activity_level_cache via match_activities() Postgres function
+ *      — returns any entry with cosine similarity > 0.85
+ *      "Run 5k", "Run 5 kilometers", "Run 3 miles" all hit the same entry
+ *   3. Cache hit  → use stored level_jump_value directly
+ *   4. Cache miss → call SKILL_LEVEL_EVAL LLM (Tier 1, gpt-4o-mini),
+ *                   INSERT new row with jump + embedding for future lookups
+ *   5. Apply atomic clamped upsert via increment_domain_skill_level()
+ *
+ * Always called fire-and-forget from GoalsController.
+ * Embedding failure degrades gracefully to LLM eval only (no cache write).
  */
 @Injectable()
 export class SkillTrackerService {
@@ -34,10 +41,10 @@ export class SkillTrackerService {
   ) {}
 
   /**
-   * @param userId       - the user who completed the milestone
-   * @param milestoneTitle - used for LLM evaluation + cache key
-   * @param domain       - GoalDomain of the parent goal (e.g. 'ENGINEERING')
-   * @param subdomain    - subdomain of the parent goal (e.g. 'full-stack web development'), or ''
+   * @param userId         — user who completed the milestone
+   * @param milestoneTitle — title used for embedding + LLM eval
+   * @param domain         — GoalDomain of the parent goal (e.g. 'ENGINEERING')
+   * @param subdomain      — subdomain of the parent goal, or '' for domain-level
    */
   async onMilestoneCompleted(
     userId: string,
@@ -45,12 +52,10 @@ export class SkillTrackerService {
     domain: string,
     subdomain: string,
   ): Promise<void> {
-    const normalized = milestoneTitle.toLowerCase().trim();
+    // ── 1. Resolve jump via semantic cache ────────────────────────────────
+    const jump = await this.resolveJump(milestoneTitle);
 
-    // ── 1. Cache lookup ───────────────────────────────────────────────────
-    const jump = await this.resolveJump(normalized, milestoneTitle);
-
-    // ── 2. Atomic upsert into domain/subdomain skill level (0–100 clamped) ─
+    // ── 2. Atomic upsert into user_skill_levels (0–100 clamped) ──────────
     const { error } = await this.supabase.admin.rpc('increment_domain_skill_level', {
       p_user_id:   userId,
       p_domain:    domain,
@@ -71,33 +76,83 @@ export class SkillTrackerService {
 
   // ── Private helpers ──────────────────────────────────────────────────────
 
-  private async resolveJump(normalized: string, originalTitle: string): Promise<number> {
-    // Check cache first
-    const { data } = await this.supabase.admin
-      .from('activity_level_cache')
-      .select('level_jump_value')
-      .eq('activity_name_normalized', normalized)
-      .maybeSingle();
-
-    if (data) {
-      const cached = data as Pick<ActivityLevelCacheRow, 'level_jump_value'>;
-      this.logger.debug(`Cache hit for "${normalized}": jump=${cached.level_jump_value}`);
-      return cached.level_jump_value;
+  private async resolveJump(milestoneTitle: string): Promise<number> {
+    // ── Step 1: generate embedding ────────────────────────────────────────
+    let embedding: number[] | null = null;
+    try {
+      embedding = await this.llm.embed(milestoneTitle);
+    } catch (err) {
+      this.logger.warn(
+        `Embedding generation failed for "${milestoneTitle}", skipping semantic cache: ${String(err)}`,
+      );
     }
 
-    // Cache miss — evaluate via LLM
-    return this.evaluateAndCache(normalized, originalTitle);
+    // ── Step 2: semantic similarity search ───────────────────────────────
+    if (embedding !== null) {
+      const hit = await this.semanticCacheLookup(embedding);
+      if (hit) {
+        this.logger.debug(
+          `Semantic cache HIT: "${milestoneTitle}" → matched "${hit.activity_name_normalized}" ` +
+          `(similarity: ${hit.similarity.toFixed(3)}, jump: ${hit.level_jump_value})`,
+        );
+        return hit.level_jump_value;
+      }
+    }
+
+    // ── Step 3: cache miss — evaluate with LLM and store ─────────────────
+    const normalized = milestoneTitle.toLowerCase().trim();
+    return this.evaluateAndCache(normalized, milestoneTitle, embedding);
   }
 
-  private async evaluateAndCache(normalized: string, originalTitle: string): Promise<number> {
-    let jump = 3; // safe default if LLM call or parse fails
+  /**
+   * Calls the match_activities() Postgres function.
+   * Returns the best match above SIMILARITY_THRESHOLD, or null on miss/error.
+   */
+  private async semanticCacheLookup(
+    embedding: number[],
+  ): Promise<ActivityCacheMatch | null> {
+    try {
+      // pgvector expects the vector as a bracketed string: '[0.1,0.2,...]'
+      const embeddingStr = `[${embedding.join(',')}]`;
+
+      const { data, error } = await this.supabase.admin.rpc('match_activities', {
+        query_embedding:      embeddingStr,
+        similarity_threshold: SIMILARITY_THRESHOLD,
+        match_count:          1,
+      });
+
+      if (error) {
+        this.logger.warn(`match_activities RPC error: ${error.message}`);
+        return null;
+      }
+
+      const results = (data ?? []) as ActivityCacheMatch[];
+      return results.length > 0 ? results[0] : null;
+    } catch (err) {
+      this.logger.warn(`semanticCacheLookup threw: ${String(err)}`);
+      return null;
+    }
+  }
+
+  /**
+   * LLM evaluates the milestone complexity → returns jump (1–10).
+   * Inserts the result + embedding into activity_level_cache for future hits.
+   * Embedding may be null if the embed call failed; the row is still inserted
+   * so at least exact-normalized matches can benefit from the stored jump.
+   */
+  private async evaluateAndCache(
+    normalized: string,
+    originalTitle: string,
+    embedding: number[] | null,
+  ): Promise<number> {
+    let jump = 3; // safe fallback
 
     try {
       const raw = await this.llm.complete({
-        taskType: LlmTaskType.SKILL_LEVEL_EVAL,
+        taskType:     LlmTaskType.SKILL_LEVEL_EVAL,
         systemPrompt: SKILL_LEVEL_EVAL_SYSTEM,
-        userMessage: buildSkillLevelEvalUserMessage(originalTitle),
-        maxTokens: 64,
+        userMessage:  buildSkillLevelEvalUserMessage(originalTitle),
+        maxTokens:    64,
       });
 
       const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
@@ -110,13 +165,20 @@ export class SkillTrackerService {
       );
     }
 
-    // Upsert into cache — ignore errors (next miss will re-evaluate)
+    // Build cache row — include embedding only when available
+    const cacheRow: Record<string, unknown> = {
+      activity_name_normalized: normalized,
+      level_jump_value:         jump,
+    };
+
+    if (embedding !== null) {
+      // pgvector insert format: '[dim0,dim1,...]'
+      cacheRow['embedding'] = `[${embedding.join(',')}]`;
+    }
+
     const { error: cacheErr } = await this.supabase.admin
       .from('activity_level_cache')
-      .upsert(
-        { activity_name_normalized: normalized, level_jump_value: jump },
-        { onConflict: 'activity_name_normalized' },
-      );
+      .upsert(cacheRow, { onConflict: 'activity_name_normalized' });
 
     if (cacheErr) {
       this.logger.warn(`activity_level_cache upsert failed: ${cacheErr.message}`);
