@@ -403,15 +403,15 @@ export class ReshufflingService {
 
     let weekStart: Date;
     if (overrideWeekStart) {
-      weekStart = new Date(overrideWeekStart);
+      weekStart = new Date(overrideWeekStart + 'T12:00:00Z');
     } else {
-      // Current Monday
       weekStart = new Date(today);
-      const dow = weekStart.getDay();
-      weekStart.setDate(weekStart.getDate() - (dow === 0 ? 6 : dow - 1));
     }
+    // Snap to Sunday (matches savePlan week boundaries)
+    weekStart.setUTCHours(0, 0, 0, 0);
+    weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay());
     const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 6);
+    weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
 
     const weekStartStr = weekStart.toISOString().slice(0, 10);
     const weekEndStr   = weekEnd.toISOString().slice(0, 10);
@@ -543,8 +543,9 @@ export class ReshufflingService {
       .eq('user_id', userId)
       .in('phase_id', phaseIds)
       .in('status', ['pending', 'active'])
-      .gte('week_start_date', weekStart)
-      .lte('week_end_date', weekEnd);
+      // Overlap check: milestone's week window intersects the requested week
+      .lte('week_start_date', weekEnd)
+      .gte('week_end_date', weekStart);
 
     return (data ?? []) as Array<{
       id: string;
@@ -621,16 +622,16 @@ export class ReshufflingService {
     const remainingWeeks = Math.max(1, Math.ceil(daysRemaining / 7));
     const weeks: WeeklyPlanSnapshot[] = [];
 
-    // Calculate week start for "current" week (relative to today)
+    // Snap to Sunday (matches savePlan week boundaries)
     const currentWeekStart = new Date(today);
-    const dow = currentWeekStart.getDay();
-    currentWeekStart.setDate(currentWeekStart.getDate() - (dow === 0 ? 6 : dow - 1));
+    currentWeekStart.setUTCHours(0, 0, 0, 0);
+    currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() - currentWeekStart.getUTCDay());
 
     for (let w = 0; w < remainingWeeks; w++) {
       const ws = new Date(currentWeekStart);
-      ws.setDate(currentWeekStart.getDate() + w * 7);
+      ws.setUTCDate(currentWeekStart.getUTCDate() + w * 7);
       const we = new Date(ws);
-      we.setDate(ws.getDate() + 6);
+      we.setUTCDate(ws.getUTCDate() + 6);
       weeks.push({
         week_number: w + 1,
         week_start: ws.toISOString().slice(0, 10),

@@ -720,7 +720,9 @@ export class GoalsService {
     const startDate = goalStartDate
       ? new Date(goalStartDate)
       : new Date();
-    startDate.setHours(0, 0, 0, 0);
+    startDate.setUTCHours(0, 0, 0, 0);
+    // Snap to the Sunday on or before the start date so all week windows begin on Sunday
+    startDate.setUTCDate(startDate.getUTCDate() - startDate.getUTCDay());
 
     // Track cumulative day offset across phases to assign week windows
     let cumulativeDays = 0;
@@ -762,9 +764,9 @@ export class GoalsService {
         const weekNum = Math.floor(dayOffset / 7) + 1;
 
         const weekStart = new Date(startDate);
-        weekStart.setDate(weekStart.getDate() + (weekNum - 1) * 7);
+        weekStart.setUTCDate(weekStart.getUTCDate() + (weekNum - 1) * 7);
         const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekEnd.getDate() + 6);
+        weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
 
         // Accumulate weekly_outcomes seed data
         if (!weekOutcomeMap.has(weekNum)) {
