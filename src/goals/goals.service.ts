@@ -179,12 +179,13 @@ export class GoalsService {
       domain: string;
       targetDate: string;
       estimatedWeeklyHours: number;
+      currentMilestoneTitles: string[];
     }> = [];
 
     try {
       const { data: otherGoals } = await this.supabase.admin
         .from('user_goals')
-        .select('id, title, domain, target_date, goal_phases(milestones(estimated_duration_minutes))')
+        .select('id, title, domain, target_date, goal_phases(milestones(title, estimated_duration_minutes, status))')
         .eq('user_id', user.id)
         .eq('status', 'active')
         .neq('id', goal.id);
@@ -195,21 +196,28 @@ export class GoalsService {
           title: string;
           domain: string;
           target_date: string;
-          goal_phases: Array<{ milestones: Array<{ estimated_duration_minutes: number }> }>;
+          goal_phases: Array<{
+            milestones: Array<{ title: string; estimated_duration_minutes: number; status: string }>;
+          }>;
         }>).map((g) => {
-          const totalMins = g.goal_phases
-            .flatMap((ph) => ph.milestones)
-            .reduce((sum, m) => sum + (m.estimated_duration_minutes ?? 60), 0);
+          const allMs = g.goal_phases.flatMap((ph) => ph.milestones);
+          const totalMins = allMs.reduce((sum, m) => sum + (m.estimated_duration_minutes ?? 60), 0);
           const remainingDays = Math.max(
             7,
             Math.ceil((new Date(g.target_date).getTime() - todayDate.getTime()) / 86_400_000),
           );
           const weeklyHours = Math.max(1, Math.round(totalMins / 60 / Math.ceil(remainingDays / 7)));
+          // Grab the first 4 pending/active milestone titles so LLM knows WHAT the user is doing
+          const currentMilestoneTitles = allMs
+            .filter((m) => m.status === 'pending' || m.status === 'active')
+            .slice(0, 4)
+            .map((m) => m.title);
           return {
             title: g.title,
             domain: g.domain,
             targetDate: g.target_date,
             estimatedWeeklyHours: weeklyHours,
+            currentMilestoneTitles,
           };
         });
       }

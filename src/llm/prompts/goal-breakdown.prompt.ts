@@ -70,12 +70,13 @@ export function buildGoalBreakdownUserMessage(params: {
   targetDate: string;
   daysUntilDeadline: number;
   userContext: string;
-  /** Other active goals the user is already working on — use as time constraints. */
+  /** Other active goals the user is already working on — use as constraints. */
   otherActiveGoals?: Array<{
     title: string;
     domain: string;
     targetDate: string;
     estimatedWeeklyHours: number;
+    currentMilestoneTitles: string[];
   }>;
 }): string {
   const { title, description, domain, subdomain, today, targetDate,
@@ -85,11 +86,19 @@ export function buildGoalBreakdownUserMessage(params: {
   if (otherActiveGoals && otherActiveGoals.length > 0) {
     constraintsSection.push(
       '',
-      'EXISTING ACTIVE GOALS (treat as weekly time constraints — user is already working on these):',
-      ...otherActiveGoals.map(
-        (g) => `- "${g.title}" (${g.domain}, deadline: ${g.targetDate}, ~${g.estimatedWeeklyHours}h/week commitment)`,
-      ),
-      'Ensure this new goal\'s weekly milestone load is realistic given the above commitments.',
+      'EXISTING ACTIVE GOALS — treat as hard constraints when designing this plan:',
+      ...otherActiveGoals.map((g) => {
+        const msLine = g.currentMilestoneTitles.length > 0
+          ? `\n    Current work: ${g.currentMilestoneTitles.map((t) => `"${t}"`).join(', ')}`
+          : '';
+        return `- "${g.title}" (${g.domain}, deadline: ${g.targetDate}, ~${g.estimatedWeeklyHours}h/week)${msLine}`;
+      }),
+      '',
+      'CRITICAL: If this new goal overlaps with existing work (same activity, skill, or resource),',
+      'plan only the INCREMENTAL effort needed — do not double-count what the user already does.',
+      'Example: user already runs 30 min/day burning 200 cal → a "burn 500 cal/day" goal should',
+      'plan for the remaining 300 cal/day only, not repeat the running.',
+      'Ensure the combined weekly milestone load across all goals is humanly sustainable.',
     );
   }
 

@@ -13,6 +13,10 @@ interface Mem0SearchResult {
   results?: Array<{ id?: string; memory?: string; score?: number }>;
 }
 
+/** Only memories whose semantic similarity exceeds this threshold are injected
+ *  into prompts. 0.5 balances relevance vs. recall for text-embedding-3-small. */
+const MEMORY_SIMILARITY_THRESHOLD = 0.5;
+
 @Injectable()
 export class MemoryService {
   private readonly logger = new Logger(MemoryService.name);
@@ -66,9 +70,11 @@ export class MemoryService {
       const query = options?.query ?? 'user profile goals habits preferences';
       const mem0Result = await this.mem0.search(query, { user_id: userId }) as Mem0SearchResult;
       const mem0Ids = (mem0Result?.results ?? [])
-        .slice(0, limit * 2)
+        .filter((r) => (r.score ?? 0) >= MEMORY_SIMILARITY_THRESHOLD)
+        .slice(0, limit)
         .map((r) => r.id)
         .filter((id): id is string => !!id);
+      this.logger.debug(`mem0 search: ${(mem0Result?.results ?? []).length} results → ${mem0Ids.length} above threshold ${MEMORY_SIMILARITY_THRESHOLD}`);
 
       if (mem0Ids.length > 0) {
         // Filter against local store to exclude expired/deleted/archived
