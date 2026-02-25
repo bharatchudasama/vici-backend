@@ -634,6 +634,8 @@
     goal: null,
     goalId: localStorage.getItem('vici_goal_id') ?? '',
     phases: [],
+    allGoals: [],          // all active goals fetched from API
+    allGoalsLoading: false,
     selectedMilestone: null,
     completedMilestoneIds: JSON.parse(localStorage.getItem('vici_completed_ms') ?? '[]'),
     memories: [],
@@ -681,10 +683,20 @@
     return false;
   }
 
+  function esc(s) {
+    if (!s) return '';
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
   function goToStep(n) {
     state.currentStep = n;
     renderSidebar();
     renderMain();
+    // Auto-fetch goals list whenever Step 2 is entered and token exists
+    if (n === 2 && state.token && state.allGoals.length === 0 && !state.allGoalsLoading) {
+      refreshGoalsList();
+    }
   }
 
   // ── Sidebar rendering ────────────────────────────────────────────────
@@ -893,46 +905,84 @@
     } catch (e) { addLog(`Profile fetch failed: ${e.message}`, 'error'); }
   }
 
-  // ── Step 2: Create Goal ───────────────────────────────────────────────
+  // ── Step 2: Goals list + Create ──────────────────────────────────────
   function renderStep2() {
     if (!state.token) return `
-      <div class="step-header"><div class="step-header-num">Step 2 of 5</div><h2>🎯 Set Your Goal</h2></div>
+      <div class="step-header"><div class="step-header-num">Step 2 of 5</div><h2>🎯 Goals</h2></div>
       <div class="banner banner-error">⚠️ Please authenticate first (Step 1).</div>
       <button class="btn btn-secondary" onclick="goToStep(1)">← Go to Authenticate</button>
     `;
 
-    const existingGoalBanner = state.goalId ? `
-      <div class="banner banner-success" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <span>✅ Saved goal: <code style="font-size:0.7rem">${state.goalId.slice(0,8)}…</code></span>
-        <span style="display:flex;gap:8px">
-          <button class="btn btn-sm btn-primary" onclick="loadExistingGoal()">Load Plan →</button>
-          <button class="btn btn-sm btn-secondary" style="border-color:var(--red);color:var(--red)" onclick="clearSavedGoal()">Clear</button>
-        </span>
-      </div>
-    ` : '';
+    // Build goals list rows
+    let goalsSection = '';
+    if (state.allGoalsLoading) {
+      goalsSection = `<div style="padding:16px;text-align:center;color:var(--muted);font-size:.8rem"><span class="spinner" style="border-color:rgba(255,255,255,.2);border-top-color:var(--muted)"></span> Loading your goals…</div>`;
+    } else if (state.allGoals.length === 0) {
+      goalsSection = `<div style="padding:12px 0;font-size:.8rem;color:var(--muted)">No active goals yet — create one below.</div>`;
+    } else {
+      const rows = state.allGoals.map(g => {
+        const isActive = g.id === state.goalId;
+        const daysLeft = Math.ceil((new Date(g.target_date) - new Date()) / 86400000);
+        const phaseCount = g.phase_count ?? 0;
+        const borderColor = isActive ? 'var(--purple)' : 'var(--border)';
+        return `
+          <div style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;border:1px solid ${borderColor};background:${isActive ? 'rgba(124,58,237,.08)' : 'var(--surface)'};margin-bottom:7px">
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:600;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.title)}</div>
+              <div style="font-size:.7rem;color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap">
+                <span style="background:rgba(124,58,237,.15);color:var(--purple-l);padding:1px 6px;border-radius:3px;font-weight:600">${g.domain}</span>
+                ${g.subdomain ? `<span>${esc(g.subdomain)}</span>` : ''}
+                <span>${daysLeft > 0 ? daysLeft + 'd left' : 'overdue'} · ${g.target_date}</span>
+                <span>${phaseCount} phase${phaseCount !== 1 ? 's' : ''}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              ${isActive
+                ? `<span style="font-size:.7rem;color:var(--purple-l);border:1px solid var(--purple);border-radius:5px;padding:4px 9px;font-weight:600">Active</span>`
+                : `<button class="btn btn-sm btn-primary" onclick="selectGoal('${g.id}')">Load</button>`}
+              <button class="btn btn-sm btn-secondary" onclick="goToBreakdownRetry('${g.id}')" title="Retry breakdown (regenerate plan)">↻</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      goalsSection = rows;
+    }
 
     return `
       <div class="step-header">
         <div class="step-header-num">Step 2 of 5</div>
-        <h2>🎯 Set Your Goal</h2>
-        <p>Describe what you want to accomplish. VICI will validate your goal and stream a personalized AI breakdown.</p>
+        <h2>🎯 Goals</h2>
+        <p>Select an existing goal to work on, or create a new one below.</p>
       </div>
 
-      ${existingGoalBanner}
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <div class="card-title" style="margin-bottom:0">Your Active Goals</div>
+          <button class="btn btn-sm btn-secondary" onclick="refreshGoalsList()">Refresh</button>
+        </div>
+        ${goalsSection}
+        ${state.allGoals.length > 0 ? `<a href="/2/" target="_blank" style="display:block;text-align:center;font-size:.73rem;color:var(--muted);margin-top:8px;text-decoration:none">View full multi-goal dashboard →</a>` : ''}
+      </div>
 
       <div class="card">
-        <div class="card-title">Goal Details</div>
+        <div class="card-title">Create New Goal</div>
         <div class="form-group">
           <label>Goal Title <span style="color:var(--red)">*</span></label>
-          <input id="goal-title" placeholder='e.g. "Ship a NestJS SaaS MVP in 10 weeks"' style="font-size:0.95rem;padding:12px" />
+          <input id="goal-title" placeholder='e.g. "Lose 7kg in the next month"' style="font-size:0.95rem;padding:12px" />
         </div>
         <div class="form-group">
           <label>Description <span style="color:var(--muted)">(optional)</span></label>
           <textarea id="goal-desc" placeholder="Add context, constraints, or background..."></textarea>
         </div>
         <div class="form-group">
-          <label>Target Date <span style="color:var(--red)">*</span></label>
+          <label>
+            Target Date
+            <span style="color:var(--muted);font-weight:400;font-size:0.73rem"> — optional, VICI infers from goal text if omitted</span>
+          </label>
           <input type="date" id="goal-date" />
+          <div style="font-size:.7rem;color:var(--muted);margin-top:4px" id="date-hint">
+            Leave blank to let VICI infer the deadline from your goal (e.g. "in 10 days", "by Q2").
+          </div>
         </div>
         <button class="btn btn-primary btn-full" id="create-goal-btn" onclick="doCreateGoal()">
           Create Goal & Stream Breakdown
@@ -953,6 +1003,63 @@
     `;
   }
 
+  async function refreshGoalsList() {
+    state.allGoalsLoading = true;
+    renderMain();
+    try {
+      const r = await fetch(`${BASE}/goals`, { headers: authHeaders() });
+      if (r.ok) {
+        const data = await r.json();
+        state.allGoals = Array.isArray(data) ? data : [];
+        addLog(`Loaded ${state.allGoals.length} active goal(s)`, 'success');
+      } else {
+        addLog('Failed to fetch goals list', 'error');
+      }
+    } catch (e) {
+      addLog(`Goals list error: ${e.message}`, 'error');
+    }
+    state.allGoalsLoading = false;
+    renderMain();
+  }
+
+  async function selectGoal(goalId) {
+    state.goalId = goalId;
+    localStorage.setItem('vici_goal_id', goalId);
+    addLog(`Loading goal ${goalId.slice(0,8)}…`, 'info');
+    await loadGoalById(goalId);
+  }
+
+  async function loadGoalById(goalId) {
+    try {
+      const r = await fetch(`${BASE}/goals/${goalId}`, { headers: authHeaders() });
+      if (!r.ok) {
+        const status = r.status;
+        if (status === 401) { addLog('Session expired — log in again.', 'error'); goToStep(1); }
+        else if (status === 404) { addLog('Goal not found (may belong to a different account).', 'error'); }
+        else { addLog(`Failed to load goal (HTTP ${status}).`, 'error'); }
+        return;
+      }
+      const data = await r.json();
+      state.goal = data;
+      state.phases = data.phases ?? [];
+      const msCount = state.phases.reduce((n, p) => n + (p.milestones?.length ?? 0), 0);
+      addLog(`Loaded: "${data.title}" — ${state.phases.length} phase(s), ${msCount} milestone(s)`, 'success');
+      if (msCount === 0 && state.phases.length > 0) {
+        addLog('No milestones — use "Retry Breakdown" on Step 3.', 'info');
+      }
+      renderSidebar();
+      goToStep(3);
+    } catch (e) { addLog(`Network error: ${e.message}`, 'error'); }
+  }
+
+  function goToBreakdownRetry(goalId) {
+    state.goalId = goalId;
+    localStorage.setItem('vici_goal_id', goalId);
+    goToStep(3);
+    // Scroll to the retry button after a brief delay
+    setTimeout(() => document.getElementById('retry-breakdown-btn')?.scrollIntoView({ behavior: 'smooth' }), 300);
+  }
+
   function clearSavedGoal() {
     state.goalId = '';
     state.goal = null;
@@ -961,44 +1068,16 @@
     state.completedMilestoneIds = [];
     localStorage.removeItem('vici_goal_id');
     localStorage.removeItem('vici_completed_ms');
-    addLog('Cleared saved goal. You can create a new one.', 'info');
+    addLog('Active goal cleared.', 'info');
     renderMain();
     renderSidebar();
-  }
-
-  async function loadExistingGoal() {
-    addLog(`Loading existing goal ${state.goalId}...`);
-    try {
-      const r = await fetch(`${BASE}/goals/${state.goalId}`, { headers: authHeaders() });
-      if (!r.ok) {
-        const status = r.status;
-        if (status === 401) {
-          addLog('Session expired. Please log in again first (Step 1).', 'error');
-          goToStep(1);
-        } else if (status === 404) {
-          addLog('Goal not found — it may belong to a different account. Click "Clear" to start fresh.', 'error');
-        } else {
-          addLog(`Failed to load goal (HTTP ${status}). Click "Clear" to start with a new goal.`, 'error');
-        }
-        return;
-      }
-      const data = await r.json();
-      state.goal = data;
-      state.phases = data.phases ?? [];
-      const msCount = state.phases.reduce((n, p) => n + (p.milestones?.length ?? 0), 0);
-      addLog(`Goal loaded: "${data.title}" — ${state.phases.length} phase(s), ${msCount} milestone(s)`, 'success');
-      if (msCount === 0 && state.phases.length > 0) {
-        addLog('No milestones found. Use "Retry Breakdown" on Step 3 to regenerate.', 'info');
-      }
-      goToStep(3);
-    } catch (e) { addLog(`Network error: ${e.message}`, 'error'); }
   }
 
   async function doCreateGoal() {
     const title       = document.getElementById('goal-title').value.trim();
     const description = document.getElementById('goal-desc').value.trim() || undefined;
-    const target_date = document.getElementById('goal-date').value;
-    if (!title || !target_date) { addLog('Title and target date are required', 'error'); return; }
+    const target_date = document.getElementById('goal-date').value || undefined; // optional
+    if (!title) { addLog('Goal title is required', 'error'); return; }
 
     document.getElementById('create-goal-btn').disabled = true;
     document.getElementById('goal-stream-area').style.display = 'block';
@@ -1018,10 +1097,13 @@
     }
 
     try {
+      const body = { title, description };
+      if (target_date) body.target_date = target_date;
+
       const resp = await fetch(`${BASE}/goals`, {
         method: 'POST',
         headers: authHeaders({ Accept: 'text/event-stream' }),
-        body: JSON.stringify({ title, description, target_date }),
+        body: JSON.stringify(body),
       });
 
       const reader = resp.body.getReader();
@@ -1063,8 +1145,14 @@
             state.goalId = ev.goal.id;
             localStorage.setItem('vici_goal_id', ev.goal.id);
             setStreamStatus('ss-thinking', '✅ Goal saved · Streaming breakdown...');
-            addLog(`Goal created: ${ev.goal.id} (${ev.goal.domain})`, 'success');
-            box.textContent = `✅ Goal: ${ev.goal.title}\nDomain: ${ev.goal.domain} → ${ev.goal.subdomain ?? 'n/a'}\n\n--- AI Breakdown ---\n`;
+            const deadlineNote = target_date ? '' : ' (inferred from goal text)';
+            addLog(`Goal created: ${ev.goal.id} · deadline ${ev.goal.target_date}${deadlineNote}`, 'success');
+            // Update the datepicker to show the resolved deadline
+            const datePicker = document.getElementById('goal-date');
+            if (datePicker && ev.goal.target_date) datePicker.value = ev.goal.target_date;
+            const hint = document.getElementById('date-hint');
+            if (hint && !target_date) hint.innerHTML = `<span style="color:var(--green)">✓ Deadline inferred: <strong>${ev.goal.target_date}</strong></span>`;
+            box.textContent = `✅ Goal: ${ev.goal.title}\nDomain: ${ev.goal.domain} → ${ev.goal.subdomain ?? 'n/a'}\nDeadline: ${ev.goal.target_date}${deadlineNote}\n\n--- AI Breakdown ---\n`;
 
           } else if (ev.type === 'token') {
             box.textContent += ev.text;
@@ -1076,9 +1164,11 @@
             state.phases = ev.phases ?? [];
             box.textContent += '\n\n✅ BREAKDOWN COMPLETE';
             const banner = document.getElementById('goal-created-banner');
-            banner.textContent = `Goal "${state.goal?.title ?? title}" created successfully with ${state.phases.length} phase(s).`;
+            banner.textContent = `Goal "${state.goal?.title ?? title}" created with ${state.phases.length} phase(s). Deadline: ${state.goal?.target_date ?? '—'}.`;
             document.getElementById('goal-created-area').style.display = 'block';
             document.getElementById('create-goal-btn').disabled = false;
+            // Refresh goals list so the new goal appears
+            void refreshGoalsList();
             renderSidebar();
 
           } else if (ev.type === 'error') {
@@ -1739,22 +1829,16 @@
 
   // ── Init ─────────────────────────────────────────────────────────────
   window.addEventListener('load', async () => {
-    // Set default date (3 months out) — only matters for step 2
-    const d = new Date();
-    d.setMonth(d.getMonth() + 3);
-    window._defaultDate = d.toISOString().slice(0, 10);
-
     checkHealth();
 
-    // If we have a token, try to load the profile right away
     if (state.token) {
       await loadProfile();
       if (state.user) {
         addLog(`Welcome back, ${state.user.name ?? state.user.email}!`, 'success');
-        // If we also have a goal ID, advance to step 2+ automatically
+        // Always start at step 2 when already authenticated
+        state.currentStep = 2;
         if (state.goalId) {
-          addLog(`Existing goal detected: ${state.goalId}`, 'info');
-          state.currentStep = 2; // Let user decide whether to load or create
+          addLog(`Last goal: ${state.goalId.slice(0,8)}… — select below or create a new one.`, 'info');
         }
       }
     }
@@ -1762,18 +1846,12 @@
     renderSidebar();
     renderMain();
 
-    // Set date after render
-    const dateEl = document.getElementById('goal-date');
-    if (dateEl) dateEl.value = window._defaultDate;
+    // Load goals list on startup if authenticated (renderMain already called,
+    // but refreshGoalsList re-renders only the card interior via fetch)
+    if (state.token && state.currentStep === 2) {
+      refreshGoalsList();
+    }
   });
-
-  // Patch renderMain to set date when step 2 renders
-  const _origRenderMain = renderMain;
-  window.renderMain = function() {
-    _origRenderMain();
-    const dateEl = document.getElementById('goal-date');
-    if (dateEl && window._defaultDate) dateEl.value = window._defaultDate;
-  };
 </script>
 </body>
 </html>
