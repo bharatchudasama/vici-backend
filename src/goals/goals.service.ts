@@ -135,6 +135,7 @@ export class GoalsService {
         domain: validation.domain,
         subdomain: validation.subdomain ?? null,
         target_date: dto.target_date,
+        start_date: new Date().toISOString().slice(0, 10),
         status: 'active',
       })
       .select()
@@ -199,7 +200,7 @@ export class GoalsService {
       return;
     }
 
-    const savedPhases = await this.savePlan(goal.id, user.id, plan);
+    const savedPhases = await this.savePlan(goal.id, user.id, plan, goal.start_date ?? new Date().toISOString().slice(0, 10));
 
     // ── 9. Yield done first, then fire memory extraction (non-blocking) ───
     yield { type: 'done', goalId: goal.id, phases: savedPhases };
@@ -262,7 +263,7 @@ export class GoalsService {
 
     const fullText = tokens.join('');
     const plan = this.extractPlanJson(fullText);
-    const savedPhases = await this.savePlan(goalId, userId, plan);
+    const savedPhases = await this.savePlan(goalId, userId, plan, goal.start_date ?? new Date().toISOString().slice(0, 10));
     yield { type: 'done', phases: savedPhases };
   }
 
@@ -489,11 +490,24 @@ export class GoalsService {
     }
   }
 
-  private async savePlan(goalId: string, userId: string, plan: BreakdownPlanJson) {
+  private async savePlan(goalId: string, userId: string, plan: BreakdownPlanJson, goalStartDate?: string) {
     const savedPhases = [];
+
+    // Resolve goal start date for week window calculation
+    const startDate = goalStartDate
+      ? new Date(goalStartDate)
+      : new Date();
+    startDate.setHours(0, 0, 0, 0);
+
+    // Track cumulative day offset across phases to assign week windows
+    let cumulativeDays = 0;
+    // Map week_number → { week_start, week_end, milestone_count } for weekly_outcomes seeding
+    const weekOutcomeMap = new Map<number, { week_start: Date; week_end: Date; count: number }>();
 
     for (const phase of plan.phases) {
       if (phase.phase_number > 52) break;
+
+      const phaseStartOffset = cumulativeDays;
 
       const { data: phaseRow, error: phaseError } = await this.supabase.admin
         .from('goal_phases')
@@ -511,16 +525,44 @@ export class GoalsService {
 
       if (phaseError || !phaseRow) {
         this.logger.error(`Phase insert failed: ${phaseError?.message}`);
+        cumulativeDays += phase.estimated_duration_days;
         continue;
       }
 
-      const milestoneInserts = phase.milestones.map((m) => ({
-        phase_id: (phaseRow as { id: string }).id,
-        user_id: userId,
-        title: m.title,
-        description: m.description ?? null,
-        effort_score: Math.min(5, Math.max(1, m.effort_score)),
-      }));
+      // Assign week windows: distribute milestones evenly across phase duration
+      const totalMs = phase.milestones.length;
+      const milestoneInserts = phase.milestones.map((m, idx) => {
+        // Position of this milestone within the phase (0.0 – 1.0)
+        const fraction = totalMs > 1 ? idx / (totalMs - 1) : 0;
+        const dayOffset = Math.round(phaseStartOffset + fraction * (phase.estimated_duration_days - 1));
+
+        const weekNum = Math.floor(dayOffset / 7) + 1;
+
+        const weekStart = new Date(startDate);
+        weekStart.setDate(weekStart.getDate() + (weekNum - 1) * 7);
+        const weekEnd = new Date(weekStart);
+        weekEnd.setDate(weekEnd.getDate() + 6);
+
+        // Accumulate weekly_outcomes seed data
+        if (!weekOutcomeMap.has(weekNum)) {
+          weekOutcomeMap.set(weekNum, { week_start: weekStart, week_end: weekEnd, count: 0 });
+        }
+        weekOutcomeMap.get(weekNum)!.count += 1;
+
+        return {
+          phase_id: (phaseRow as { id: string }).id,
+          user_id: userId,
+          title: m.title,
+          description: m.description ?? null,
+          effort_score: Math.min(5, Math.max(1, m.effort_score)),
+          estimated_duration_minutes: m.estimated_duration_minutes ?? 60,
+          energy_level_required: m.energy_level_required ?? 'medium',
+          week_number: weekNum,
+          week_start_date: weekStart.toISOString().slice(0, 10),
+          week_end_date: weekEnd.toISOString().slice(0, 10),
+          status: 'pending',
+        };
+      });
 
       const { data: milestones, error: msError } = await this.supabase.admin
         .from('milestones')
@@ -532,6 +574,29 @@ export class GoalsService {
       }
 
       savedPhases.push({ ...phaseRow, milestones: milestones ?? [] });
+      cumulativeDays += phase.estimated_duration_days;
+    }
+
+    // Seed weekly_outcomes — one row per distinct week window
+    if (weekOutcomeMap.size > 0) {
+      const outcomeInserts = Array.from(weekOutcomeMap.entries()).map(([weekNum, w]) => ({
+        goal_id: goalId,
+        user_id: userId,
+        week_number: weekNum,
+        week_start: w.week_start.toISOString().slice(0, 10),
+        week_end:   w.week_end.toISOString().slice(0, 10),
+        status: 'pending',
+        milestones_total: w.count,
+        milestones_completed: 0,
+      }));
+
+      const { error: woErr } = await this.supabase.admin
+        .from('weekly_outcomes')
+        .insert(outcomeInserts);
+
+      if (woErr) {
+        this.logger.warn(`weekly_outcomes seed failed: ${woErr.message}`);
+      }
     }
 
     return savedPhases;

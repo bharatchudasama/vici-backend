@@ -15,12 +15,14 @@ export enum LlmTaskType {
   INTENT_CLASSIFY = 'INTENT_CLASSIFY', // classify user intent
   NUDGE_TEXT = 'NUDGE_TEXT', // short motivational nudge
   SKILL_LEVEL_EVAL = 'SKILL_LEVEL_EVAL', // evaluate milestone → integer skill jump (1-10)
+  MILESTONE_PRIORITY_RANK = 'MILESTONE_PRIORITY_RANK', // rank milestones by domain-specific importance
 
   // ── Tier 2: Standard interactions (OpenAI gpt-4o-mini) ───────────────────
   CHAT_RESPONSE = 'CHAT_RESPONSE', // conversational reply
   MEMORY_SYNTHESIS = 'MEMORY_SYNTHESIS', // compress raw interactions → facts
   INSIGHT_GENERATION = 'INSIGHT_GENERATION', // explain analytics in natural language
   EMAIL_DRAFT = 'EMAIL_DRAFT', // draft outgoing email body
+  DAILY_SCHEDULE = 'DAILY_SCHEDULE', // schedule weekly targets into calendar time slots
 
   // ── Tier 3: Complex reasoning (Anthropic claude-sonnet-4-5 — SSE stream) ──
   GOAL_BREAKDOWN = 'GOAL_BREAKDOWN', // goal → phases → milestones JSON

@@ -21,10 +21,12 @@ const OPENAI_TASK_TYPES = new Set<LlmTaskType>([
   LlmTaskType.INTENT_CLASSIFY,
   LlmTaskType.NUDGE_TEXT,
   LlmTaskType.SKILL_LEVEL_EVAL,
+  LlmTaskType.MILESTONE_PRIORITY_RANK,
   LlmTaskType.CHAT_RESPONSE,
   LlmTaskType.MEMORY_SYNTHESIS,
   LlmTaskType.INSIGHT_GENERATION,
   LlmTaskType.EMAIL_DRAFT,
+  LlmTaskType.DAILY_SCHEDULE,
 ]);
 
 const ANTHROPIC_TASK_TYPES = new Set<LlmTaskType>([

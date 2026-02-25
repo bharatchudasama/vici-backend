@@ -37,7 +37,9 @@ VICI_JSON_START
         {
           "title": "Specific, actionable milestone title",
           "description": "Concrete action — what does 'done' look like?",
-          "effort_score": 3
+          "effort_score": 3,
+          "estimated_duration_minutes": 120,
+          "energy_level_required": "medium"
         }
       ]
     }
@@ -49,6 +51,8 @@ RULES:
 - Generate 3–7 phases for most goals; up to 52 for year-long goals (one per week)
 - Each phase: 2–5 milestones
 - effort_score: 1=trivial, 2=easy, 3=moderate, 4=hard, 5=very hard
+- energy_level_required: "low" (review/reading), "medium" (normal work), "high" (deep focus/creation)
+- estimated_duration_minutes: realistic time to complete the milestone (30–480 min)
 - Phases are strictly sequential (phase N must finish before phase N+1 starts)
 - All estimated_duration_days must sum to fit within the deadline
 - Output valid JSON only inside the VICI_JSON_START/VICI_JSON_END block`;

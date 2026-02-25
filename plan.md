@@ -41,10 +41,17 @@
   * [x] PATCH /api/v1/goals/:goalId/milestones/:milestoneId/complete endpoint wired with fire-and-forget skill tracking + memory extraction.
   * [x] SKILL_LEVEL_EVAL task type added (Tier 1, gpt-4o-mini).
   * [x] PersonalizationModule exported for use by future Chat/Interaction endpoints.
-* [ ] **Day 10: Adaptive Reshuffling (Ref: Constitution Sec 1.5)**  
-  * [ ] Implement stagnation detection (Upstash/BullMQ stateless cron).  
-  * [ ] Build Context-Aware Reshuffling LLM prompt logic (energy, calendar constraints).  
-  * [ ] Implement /api/v1/goals/:id/reshuffle endpoint.
+* [x] **Day 10: Adaptive Reshuffling (Ref: Constitution Sec 1.5)**
+  * [x] DB Migrations: ALTER milestones/user_goals/user_profiles + new tables (scheduled_blocks, weekly_outcomes, reshuffle_history, calendar_snapshots).
+  * [x] StagnationService — rule-based multi-source detection (<100ms): 4 consecutive missed blocks, 25% weekly slip, 15% deadline slip; 4 severity levels; Output-First Mode.
+  * [x] ConstraintService — collectHard (deadline, max_consec_high_energy_days) + collectSoft (energy_patterns, working_hours).
+  * [x] CalendarModule — seedMock (14 days), getState, computeFreeSlots (invert busy within working hours), PATCH busy-blocks.
+  * [x] LLM: MILESTONE_PRIORITY_RANK (Tier 1, gpt-4o-mini) + DAILY_SCHEDULE (Tier 2, gpt-4o-mini) task types + prompts.
+  * [x] ReshufflingService — 5-step hybrid pipeline: stagnation → constraints → COMPRESS solver → LLM rank → proposal; confirmReshuffle auto-chains planWeek (Option A); heuristic fallback scheduler.
+  * [x] ReshufflingController — 6 endpoints: POST reshuffle, GET diff, POST confirm, POST reject, POST plan-week, PATCH scheduled-blocks/:id/complete.
+  * [x] Energy pattern learning: completion hour frequency recorded in user_profiles.energy_completion_hours.
+  * [x] Demo pages updated: /index.html (Calendar + Reshuffle section), /1/index.html (Step 6: Reshuffle & Calendar with side-by-side diff UI).
+  * [x] tsc --noEmit → 0 errors.
 
 ## **🤝 Sprint 3: Community & Agentic MVP (Days 11-15)**
 

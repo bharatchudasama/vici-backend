@@ -22,6 +22,8 @@ export interface MilestonePlan {
   title: string;
   description?: string;
   effort_score: number; // 1-5
+  estimated_duration_minutes?: number; // 30–480
+  energy_level_required?: 'low' | 'medium' | 'high';
 }
 
 /** Phase as returned by the LLM breakdown JSON. */
@@ -60,10 +62,15 @@ export interface GoalRow {
   domain: GoalDomain;
   subdomain: string | null;
   target_date: string;
+  start_date: string;
   status: 'active' | 'completed' | 'paused' | 'abandoned';
   proposed_reshuffle_json: unknown | null;
+  last_reshuffle_at: string | null;
+  stagnation_flagged_at: string | null;
   created_at: string;
   updated_at: string;
+  // Computed fields (not in DB, added by service layer)
+  is_stagnant?: boolean;
 }
 
 /** Phase row from DB. */
@@ -82,7 +89,7 @@ export interface PhaseRow {
   updated_at: string;
 }
 
-/** Milestone row from DB. */
+/** Milestone row from DB (weekly target). */
 export interface MilestoneRow {
   id: string;
   phase_id: string;
@@ -90,9 +97,45 @@ export interface MilestoneRow {
   title: string;
   description: string | null;
   effort_score: number;
+  estimated_duration_minutes: number;
+  energy_level_required: 'low' | 'medium' | 'high' | null;
+  week_number: number | null;
+  week_start_date: string | null;
+  week_end_date: string | null;
+  status: 'pending' | 'active' | 'completed' | 'missed' | 'dropped';
   completed: boolean;
   completed_at: string | null;
   created_at: string;
+}
+
+/** Row from scheduled_blocks table (tactical time-blocked task). */
+export interface ScheduledBlockRow {
+  id: string;
+  milestone_id: string;
+  goal_id: string;
+  user_id: string;
+  title: string;
+  scheduled_date: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  energy_level: 'low' | 'medium' | 'high' | null;
+  is_completed: boolean;
+  completed_at: string | null;
+  created_at: string;
+}
+
+/** Row from weekly_outcomes table. */
+export interface WeeklyOutcomeRow {
+  id: string;
+  goal_id: string;
+  user_id: string;
+  week_number: number;
+  week_start: string;
+  week_end: string;
+  status: 'pending' | 'completed' | 'missed' | 'partial';
+  milestones_total: number;
+  milestones_completed: number;
 }
 
 /** Subscription quota limits for active goals. */

@@ -637,6 +637,8 @@
     selectedMilestone: null,
     completedMilestoneIds: JSON.parse(localStorage.getItem('vici_completed_ms') ?? '[]'),
     memories: [],
+    reshuffleDiff: null,
+    scheduledBlocks: [],
   };
 
   const STEPS = [
@@ -645,6 +647,7 @@
     { id: 3, name: 'Review Plan',    desc: 'See your AI-generated breakdown',          icon: '🗺️'  },
     { id: 4, name: 'Execute',        desc: 'Work through milestones one by one',       icon: '⚡' },
     { id: 5, name: 'Track Growth',   desc: 'Skill level, memories & personalization',  icon: '📈' },
+    { id: 6, name: 'Reshuffle',      desc: 'Adaptive replanning + weekly calendar',    icon: '🔄' },
   ];
 
   // ── Utilities ────────────────────────────────────────────────────────
@@ -673,6 +676,8 @@
     if (n === 2) return !!state.goalId;
     if (n === 3) return state.phases.length > 0;
     if (n === 4) return state.completedMilestoneIds.length > 0;
+    if (n === 5) return !!state.user;
+    if (n === 6) return state.scheduledBlocks.length > 0;
     return false;
   }
 
@@ -742,6 +747,7 @@
       case 3: main.innerHTML = renderStep3(); break;
       case 4: main.innerHTML = renderStep4(); break;
       case 5: main.innerHTML = renderStep5(); break;
+      case 6: main.innerHTML = renderStep6(); break;
     }
   }
 
@@ -1378,6 +1384,10 @@
           </div>
         ` : ''}
       </div>
+
+      <div style="margin-top:16px">
+        <button class="btn btn-primary" onclick="goToStep(6)">Adaptive Reshuffle & Calendar →</button>
+      </div>
     `;
   }
 
@@ -1399,6 +1409,222 @@
         addLog(`Loaded ${state.memories.length} memories`, 'success');
       }
     } catch (e) { addLog(`Memory fetch failed: ${e.message}`, 'error'); }
+  }
+
+  // ── Step 6: Reshuffle & Calendar ─────────────────────────────────────
+  function renderStep6() {
+    if (!state.token) return `
+      <div class="step-header"><div class="step-header-num">Step 6 of 6</div><h2>🔄 Reshuffle</h2></div>
+      <div class="banner banner-error">⚠️ Please authenticate first (Step 1).</div>
+      <button class="btn btn-secondary" onclick="goToStep(1)">← Authenticate</button>
+    `;
+    if (!state.goalId) return `
+      <div class="step-header"><div class="step-header-num">Step 6 of 6</div><h2>🔄 Reshuffle</h2></div>
+      <div class="banner banner-error">No goal found. Create one in Step 2 first.</div>
+      <button class="btn btn-secondary" onclick="goToStep(2)">← Set Your Goal</button>
+    `;
+
+    const diff = state.reshuffleDiff;
+    const hasProposal = !!diff;
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 6 of 6</div>
+        <h2>🔄 Adaptive Reshuffle & Weekly Calendar</h2>
+        <p>When progress stalls, VICI proposes a new plan. You always approve before it takes effect.</p>
+      </div>
+
+      <!-- Calendar section -->
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin:0 0 12px;font-size:0.85rem;color:var(--purple-l);text-transform:uppercase;letter-spacing:0.05em">📅 Calendar</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm" onclick="step6SeedCalendar()">Seed Mock Events (14 days)</button>
+          <button class="btn btn-secondary btn-sm" onclick="step6ViewCalendar()">View 7-Day Free Slots</button>
+          <button class="btn btn-primary btn-sm" onclick="step6PlanWeek()">Plan This Week (DAILY_SCHEDULE LLM)</button>
+        </div>
+        <div id="calendar-view" style="margin-top:12px"></div>
+      </div>
+
+      <!-- Reshuffle section -->
+      <div class="card">
+        <h3 style="margin:0 0 12px;font-size:0.85rem;color:var(--purple-l);text-transform:uppercase;letter-spacing:0.05em">🔄 Strategic Reshuffle</h3>
+
+        ${hasProposal ? `
+          <div class="banner banner-warn" style="margin-bottom:12px">
+            ⚠️ Pending proposal: ${diff.strategy} — ${diff.changes?.dropped?.length ?? 0} dropped, ${diff.changes?.compressed?.length ?? 0} compressed.
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+            <div>
+              <div style="font-size:0.75rem;color:#64748b;margin-bottom:6px">OLD PLAN</div>
+              ${(diff.old_plan ?? []).map(w => `
+                <div style="background:#0f172a;border-radius:6px;padding:8px;margin-bottom:6px;font-size:0.75rem">
+                  <b>Week ${w.week_number}</b> (${w.week_start} → ${w.week_end})
+                  <ul style="margin:4px 0 0 12px;padding:0">${(w.milestones ?? []).map(m => `<li>${m.title}</li>`).join('')}</ul>
+                </div>
+              `).join('')}
+            </div>
+            <div>
+              <div style="font-size:0.75rem;color:#64748b;margin-bottom:6px">NEW PLAN</div>
+              ${(diff.new_plan ?? []).map(w => `
+                <div style="background:#0f172a;border-radius:6px;padding:8px;margin-bottom:6px;font-size:0.75rem">
+                  <b>Week ${w.week_number}</b> (${w.week_start} → ${w.week_end})
+                  <ul style="margin:4px 0 0 12px;padding:0">${(w.milestones ?? []).map(m => `<li>${m.title}</li>`).join('')}</ul>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div style="font-size:0.75rem;color:#94a3b8;margin-bottom:12px;font-style:italic">
+            ${diff.tradeoffs?.llm_explanation ?? ''}
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary btn-sm" style="background:#16a34a" onclick="step6ConfirmReshuffle()">✅ Apply This Plan</button>
+            <button class="btn btn-secondary btn-sm" style="border-color:#ef4444;color:#ef4444" onclick="step6RejectReshuffle()">✕ Reject</button>
+          </div>
+        ` : `
+          <label style="font-size:0.8rem;margin-bottom:4px">Why are you reshuffling?</label>
+          <input id="s6-reason" class="input" placeholder='e.g. "Missed 3 sessions, need to reprioritize"'
+            style="width:100%;box-sizing:border-box;margin-bottom:8px" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="step6TriggerReshuffle()">Propose Reshuffle (Constraint Solver + LLM)</button>
+            <button class="btn btn-secondary btn-sm" onclick="step6LoadDiff()">Check Existing Proposal</button>
+          </div>
+          <p style="font-size:0.72rem;color:#64748b;margin-top:8px">
+            Stagnation auto-detected when: 4+ consecutive missed sessions, or &gt;25% weekly slip, or &gt;15% deadline slip.
+            You can also trigger manually any time.
+          </p>
+        `}
+      </div>
+
+      <!-- Weekly schedule view -->
+      <div id="week-schedule" style="margin-top:16px"></div>
+    `;
+  }
+
+  async function step6SeedCalendar() {
+    addLog('Seeding mock calendar events...');
+    try {
+      const r = await fetch(`${BASE}/calendar/seed`, { method: 'POST', headers: authHeaders() });
+      const d = await r.json();
+      addLog('Mock events seeded: 14 days of standups, lunches, 1:1s', 'success');
+      document.getElementById('calendar-view').innerHTML =
+        `<div class="banner banner-info" style="margin:0">✓ ${d.message}</div>`;
+    } catch (e) { addLog(`Seed failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6ViewCalendar() {
+    addLog('Loading 7-day calendar state...');
+    try {
+      const r = await fetch(`${BASE}/calendar/state?days=7`, { headers: authHeaders() });
+      const data = await r.json();
+      const slots = data.free_slots ?? [];
+      const busy  = data.busy_blocks ?? [];
+      const html = `
+        <div style="font-size:0.75rem;color:#64748b;margin-bottom:6px">
+          ${busy.length} busy block(s), ${slots.length} free slot(s) found
+        </div>
+        <div style="max-height:200px;overflow-y:auto;font-size:0.72rem">
+          ${slots.slice(0, 15).map(s =>
+            `<div style="background:#0f172a;border-radius:4px;padding:4px 8px;margin-bottom:4px">
+              📅 ${s.date} ${s.start_time}–${s.end_time} (${s.duration_minutes} min free)
+            </div>`
+          ).join('')}
+          ${slots.length > 15 ? `<div style="color:#64748b">…and ${slots.length - 15} more</div>` : ''}
+        </div>
+      `;
+      document.getElementById('calendar-view').innerHTML = html;
+      addLog(`Calendar loaded: ${slots.length} free slots`, 'success');
+    } catch (e) { addLog(`Calendar load failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6PlanWeek() {
+    if (!state.goalId) { addLog('No goal ID', 'error'); return; }
+    addLog('Calling DAILY_SCHEDULE LLM to plan this week...');
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}/plan-week`, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      const blocks = data.scheduled_blocks ?? [];
+      addLog(`Planned ${blocks.length} scheduled blocks for this week`, 'success');
+
+      const weekHtml = blocks.length === 0
+        ? `<div class="banner banner-warn">No milestones assigned to this week yet. Try confirming a reshuffle first.</div>`
+        : `
+          <h3 style="font-size:0.85rem;color:var(--purple-l);margin:0 0 8px;text-transform:uppercase">📆 This Week's Schedule</h3>
+          ${blocks.map(b => `
+            <div style="background:#0f172a;border-radius:6px;padding:8px 12px;margin-bottom:6px;font-size:0.78rem;display:flex;justify-content:space-between;align-items:center">
+              <div>
+                <div style="font-weight:600">${b.milestone_title ?? b.title ?? 'Task'}</div>
+                <div style="color:#64748b">${b.date} · ${b.start_time}–${b.end_time} · ${b.duration_minutes} min · ⚡ ${b.energy_level}</div>
+                ${b.reason ? `<div style="color:#7c3aed;font-size:0.7rem;font-style:italic">${b.reason}</div>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        `;
+      document.getElementById('week-schedule').innerHTML = weekHtml;
+      state.scheduledBlocks = blocks;
+      renderMain();
+    } catch (e) { addLog(`Plan-week failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6TriggerReshuffle() {
+    if (!state.goalId) { addLog('No goal ID', 'error'); return; }
+    const reason = document.getElementById('s6-reason')?.value?.trim();
+    if (!reason) { addLog('Enter a reason for reshuffling', 'error'); return; }
+    addLog('Running stagnation analysis + constraint solver + LLM ranking...');
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}/reshuffle`, {
+        method: 'POST', headers: authHeaders(),
+        body: JSON.stringify({ reason }),
+      });
+      const data = await r.json();
+      state.reshuffleDiff = data.proposal;
+      addLog(`Proposal ready: ${data.proposal?.strategy} — ${data.proposal?.changes?.dropped?.length ?? 0} dropped`, 'success');
+      renderMain();
+    } catch (e) { addLog(`Reshuffle failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6LoadDiff() {
+    if (!state.goalId) { addLog('No goal ID', 'error'); return; }
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}/reshuffle/diff`, { headers: authHeaders() });
+      const data = await r.json();
+      state.reshuffleDiff = data.diff;
+      if (data.diff) {
+        addLog('Loaded existing reshuffle proposal', 'success');
+      } else {
+        addLog('No pending proposal found', 'info');
+      }
+      renderMain();
+    } catch (e) { addLog(`Diff load failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6ConfirmReshuffle() {
+    if (!state.goalId) { addLog('No goal ID', 'error'); return; }
+    addLog('Applying reshuffle + auto-planning this week...');
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}/reshuffle/confirm`, {
+        method: 'POST', headers: authHeaders(),
+      });
+      const data = await r.json();
+      state.reshuffleDiff = null;
+      const blocks = data.weekly_schedule ?? [];
+      state.scheduledBlocks = blocks;
+      addLog(`Reshuffle applied! ${blocks.length} scheduled blocks created for this week.`, 'success');
+      renderMain();
+    } catch (e) { addLog(`Confirm failed: ${e.message}`, 'error'); }
+  }
+
+  async function step6RejectReshuffle() {
+    if (!state.goalId) { addLog('No goal ID', 'error'); return; }
+    try {
+      await fetch(`${BASE}/goals/${state.goalId}/reshuffle/reject`, {
+        method: 'POST', headers: authHeaders(),
+      });
+      state.reshuffleDiff = null;
+      addLog('Proposal rejected. No changes applied.', 'info');
+      renderMain();
+    } catch (e) { addLog(`Reject failed: ${e.message}`, 'error'); }
   }
 
   // ── Health check ─────────────────────────────────────────────────────

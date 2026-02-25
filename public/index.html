@@ -150,6 +150,57 @@
     </p>
   </section>
 
+  <!-- ── Calendar ────────────────────────────────────────────────── -->
+  <section>
+    <h2>Calendar (Day 10)</h2>
+    <button class="secondary" onclick="seedCalendar()">POST /api/v1/calendar/seed (mock events)</button>
+    <button class="secondary" onclick="getCalendarState()">GET /api/v1/calendar/state?days=7</button>
+  </section>
+
+  <!-- ── Reshuffling ───────────────────────────────────────────────── -->
+  <section style="grid-column:1/-1">
+    <h2>Reshuffling Engine (Day 10)</h2>
+
+    <label>Goal ID (auto-filled on create)</label>
+    <input id="reshuffle-goal-id" placeholder="uuid of the goal to reshuffle" />
+    <label>Reason</label>
+    <input id="reshuffle-reason" placeholder='e.g. "Missed 4 sessions this week"' />
+
+    <button class="primary" onclick="triggerReshuffle()">
+      POST /goals/:id/reshuffle → propose (does NOT apply)
+    </button>
+    <button class="secondary" onclick="getDiff()">
+      GET /goals/:id/reshuffle/diff → view old_plan vs new_plan
+    </button>
+    <button class="primary" onclick="confirmReshuffle()" style="background:#16a34a">
+      POST /goals/:id/reshuffle/confirm → apply + auto plan-week
+    </button>
+    <button class="secondary" onclick="rejectReshuffle()" style="border-color:#ef4444;color:#ef4444">
+      POST /goals/:id/reshuffle/reject
+    </button>
+
+    <hr style="border-color:#1e293b;margin:4px 0" />
+
+    <label>Plan Week (optional week_start override for testing)</label>
+    <input id="plan-week-start" placeholder="YYYY-MM-DD  (leave blank = current week)" />
+    <button class="primary" onclick="planWeek()">
+      POST /goals/:id/plan-week → DAILY_SCHEDULE LLM
+    </button>
+
+    <hr style="border-color:#1e293b;margin:4px 0" />
+
+    <label>Complete Scheduled Block</label>
+    <input id="block-id" placeholder="scheduled_block uuid" />
+    <button class="primary" onclick="completeBlock()">
+      PATCH /scheduled-blocks/:id/complete
+    </button>
+
+    <p style="font-size:0.7rem;color:#64748b;margin-top:4px">
+      Stagnation auto-detected (4 missed blocks / 25% weekly slip / 15% deadline slip).
+      Confirm applies the plan and chains plan-week automatically.
+    </p>
+  </section>
+
   <!-- ── Response Console ────────────────────────────────────────── -->
   <div class="result-panel">
     <h2>API Response Console</h2>
@@ -158,7 +209,7 @@
 
 </main>
 
-<footer>VICI v0 · Sprint 2 Day 8-9 · Personalization Engine — Flutter frontend pending</footer>
+<footer>VICI v0 · Sprint 3 Day 10 · Reshuffling Engine — Flutter frontend pending</footer>
 
 <script>
   const BASE = '/api/v1';
@@ -465,6 +516,87 @@
         document.getElementById('result').textContent +=
           '\n\n✅ Milestone marked complete. Skill level update + memory extraction running in background.';
       }
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  // ── Calendar ──────────────────────────────────────────────────────────
+  async function seedCalendar() {
+    try {
+      const r = await fetch(`${BASE}/calendar/seed`, { method: 'POST', headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function getCalendarState() {
+    try {
+      const r = await fetch(`${BASE}/calendar/state?days=7`, { headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+
+  // ── Reshuffling ───────────────────────────────────────────────────────
+  function reshuffleGoalId() {
+    return document.getElementById('reshuffle-goal-id').value.trim()
+      || document.getElementById('goal-id').value.trim();
+  }
+  async function triggerReshuffle() {
+    const id = reshuffleGoalId();
+    const reason = document.getElementById('reshuffle-reason').value.trim();
+    if (!id) { log('Enter a goal ID'); return; }
+    if (!reason) { log('Enter a reason for reshuffling'); return; }
+    try {
+      const r = await fetch(`${BASE}/goals/${id}/reshuffle`, {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify({ reason }),
+      });
+      const data = await r.json();
+      log(data);
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function getDiff() {
+    const id = reshuffleGoalId();
+    if (!id) { log('Enter a goal ID'); return; }
+    try {
+      const r = await fetch(`${BASE}/goals/${id}/reshuffle/diff`, { headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function confirmReshuffle() {
+    const id = reshuffleGoalId();
+    if (!id) { log('Enter a goal ID'); return; }
+    if (!confirm('Apply the reshuffle? This will update milestone week assignments and auto-plan this week.')) return;
+    try {
+      const r = await fetch(`${BASE}/goals/${id}/reshuffle/confirm`, { method: 'POST', headers: headers() });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function rejectReshuffle() {
+    const id = reshuffleGoalId();
+    if (!id) { log('Enter a goal ID'); return; }
+    try {
+      await fetch(`${BASE}/goals/${id}/reshuffle/reject`, { method: 'POST', headers: headers() });
+      log({ rejected: true, message: 'Reshuffle proposal rejected. No changes applied.' });
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function planWeek() {
+    const id = reshuffleGoalId();
+    if (!id) { log('Enter a goal ID'); return; }
+    const weekStart = document.getElementById('plan-week-start').value.trim();
+    try {
+      const r = await fetch(`${BASE}/goals/${id}/plan-week`, {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify(weekStart ? { week_start: weekStart } : {}),
+      });
+      log(await r.json());
+    } catch (e) { log(`Error: ${e.message}`); }
+  }
+  async function completeBlock() {
+    const blockId = document.getElementById('block-id').value.trim();
+    if (!blockId) { log('Enter a scheduled block ID'); return; }
+    try {
+      const r = await fetch(`${BASE}/scheduled-blocks/${blockId}/complete`, {
+        method: 'PATCH', headers: headers(),
+      });
+      log(await r.json());
     } catch (e) { log(`Error: ${e.message}`); }
   }
 

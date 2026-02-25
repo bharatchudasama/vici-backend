@@ -9,6 +9,8 @@ import { AuthModule } from './auth/auth.module.js';
 import { GoalsModule } from './goals/goals.module.js';
 import { MemoryModule } from './memory/memory.module.js';
 import { PersonalizationModule } from './personalization/personalization.module.js';
+import { CalendarModule } from './calendar/calendar.module.js';
+import { ReshufflingModule } from './reshuffling/reshuffling.module.js';
 
 @Module({
   imports: [
@@ -34,6 +36,8 @@ import { PersonalizationModule } from './personalization/personalization.module.
     GoalsModule,
     MemoryModule,
     PersonalizationModule,
+    CalendarModule,
+    ReshufflingModule,
   ],
   controllers: [AppController],
   providers: [],

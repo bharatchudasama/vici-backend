@@ -4,11 +4,11 @@
 
 ## **📍 Current Execution State**
 
-* **Active Sprint:** Sprint 2
-* **Active Day:** Day 10 (Day 8-9 COMPLETE)
-* **Current Task:** Adaptive Reshuffling Engine
+* **Active Sprint:** Sprint 3
+* **Active Day:** Day 11 (Day 10 COMPLETE)
+* **Current Task:** Community Matching
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-02-23
+* **Last Updated:** 2026-02-25
 
 ## **✅ Completed Milestones**
 
@@ -35,7 +35,15 @@
 * [x] user_skill_levels table — per (user_id, domain, subdomain) skill level replaces global integer
 * [x] pgvector extension + embedding vector(1536) on activity_level_cache + match_activities() function + HNSW index
 * [x] SKILL_LEVEL_EVAL task type added (Tier 1, gpt-4o-mini)
-* [x] `tsc --noEmit` → 0 errors
+* [x] **Day 10: Adaptive Reshuffling Engine** (2026-02-25)
+  * [x] Migrations: `20260225000013_reshuffle_schema.sql` (ALTER milestones/user_goals), `20260225000014_new_tables.sql` (scheduled_blocks, weekly_outcomes, reshuffle_history, calendar_snapshots)
+  * [x] LLM: MILESTONE_PRIORITY_RANK (Tier 1) + DAILY_SCHEDULE (Tier 2) task types + prompts
+  * [x] CalendarModule: CalendarService (seedMock, getState, computeFreeSlots, getWeekFreeSlots) + CalendarController
+  * [x] ReshufflingModule: StagnationService (rule-based, <100ms) + ConstraintService + ReshufflingService (5-step pipeline) + ReshufflingController
+  * [x] GoalsService.savePlan() updated — assigns week_number/week_start/week_end to milestones + seeds weekly_outcomes
+  * [x] Energy pattern learning on scheduled_block completion (PATCH /scheduled-blocks/:id/complete)
+  * [x] Demo page `/1` updated — Step 6 Reshuffle & Calendar with side-by-side diff UI
+  * [x] `tsc --noEmit` → 0 errors
 
 ## **🏗️ Architecture Matrix**
 
@@ -51,7 +59,7 @@
 | File | Purpose |
 | :---- | :---- |
 | `src/main.ts` | Bootstrap — global prefix `api/v1`, health excluded, ValidationPipe, CORS |
-| `src/app.module.ts` | Root — ConfigModule, ServeStaticModule, SupabaseModule, LlmModule, AuthModule, GoalsModule |
+| `src/app.module.ts` | Root — ConfigModule, ServeStaticModule, SupabaseModule, LlmModule, AuthModule, GoalsModule, CalendarModule, ReshufflingModule |
 | `src/app.controller.ts` | GET /health |
 | `src/supabase/supabase.service.ts` | Singleton Supabase admin client |
 | `src/auth/guards/supabase-auth.guard.ts` | JWT validation → users table → AuthUser injection |
@@ -76,7 +84,18 @@
 | `src/personalization/skill-tracker.service.ts` | Milestone completion → activity_level_cache → increment_skill_level() |
 | `src/personalization/interfaces/personalization.interface.ts` | UserProfileRow, ActivityLevelCacheRow, SkillLevelEvalResult, BuildSystemPromptOptions |
 | `src/llm/prompts/skill-level.prompt.ts` | SKILL_LEVEL_EVAL prompt — milestone title → level_jump JSON (1-10) |
-| `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion |
+| `src/llm/prompts/milestone-priority-rank.prompt.ts` | MILESTONE_PRIORITY_RANK prompt — rank milestones by priority for COMPRESS strategy |
+| `src/llm/prompts/daily-schedule.prompt.ts` | DAILY_SCHEDULE prompt — schedule week's milestones into free calendar slots |
+| `src/calendar/calendar.service.ts` | seedMock, getState, computeFreeSlots, getWeekFreeSlots |
+| `src/calendar/calendar.controller.ts` | GET /calendar/state, POST /calendar/seed, PATCH /calendar/me/busy-blocks |
+| `src/calendar/calendar.module.ts` | CalendarModule — imports AuthModule, exports CalendarService |
+| `src/reshuffling/reshuffling.service.ts` | Full 5-step hybrid reshuffle pipeline (stagnation→constraints→solver→LLM rank→proposal) |
+| `src/reshuffling/reshuffling.controller.ts` | reshuffle, confirm, reject, diff, plan-week, complete-block endpoints |
+| `src/reshuffling/reshuffling.module.ts` | ReshufflingModule — imports AuthModule, LlmModule, CalendarModule |
+| `src/reshuffling/stagnation.service.ts` | Rule-based stagnation analysis (<100ms): 3 triggers, 4 severity levels |
+| `src/reshuffling/constraint.service.ts` | collectHard (deadline, max consec days) + collectSoft (energy patterns, working hours) |
+| `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion + reshuffle + calendar |
+| `public/1/index.html` | User flow monitor — 6-step guided demo (Step 6 = Reshuffle + Calendar diff UI) |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
 | `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
 | `supabase/migrations/20260223000003_fix_rls_policies.sql` | service_role bypass policies + user INSERT/UPDATE policies for goal_phases, milestones |
@@ -110,8 +129,8 @@ RESEND_API_KEY=
 
 | Tier | Task Type | Model | Provider | UX Pattern |
 | :---- | :---- | :---- | :---- | :---- |
-| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL | gpt-4o-mini | OpenAI | Instant |
-| **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT | gpt-4o-mini | OpenAI | Standard |
+| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL, MILESTONE_PRIORITY_RANK | gpt-4o-mini | OpenAI | Instant |
+| **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT, DAILY_SCHEDULE | gpt-4o-mini | OpenAI | Standard |
 | **Tier 3** | GOAL_BREAKDOWN, PLAN_RESHUFFLE, GROWTH_SCORE_QUALITY | claude-sonnet-4-5 | Anthropic | **SSE stream** |
 | **Tier 4** | AGENTIC_EMAIL, AGENTIC_DOCUMENT, AGENTIC_RESEARCH | claude-sonnet-4-5 + tools | Anthropic | **202 → BullMQ** |
 | **Embeddings** | EMBEDDING | text-embedding-3-small | OpenAI | Standard |
@@ -130,6 +149,8 @@ RESEND_API_KEY=
 * [x] DROP skill_level from user_profiles, CREATE user_skill_levels (domain+subdomain), increment_domain_skill_level() (`20260223000010_domain_skill_levels.sql`)
 * [x] RLS for user_skill_levels (`20260223000011_skill_levels_rls.sql`)
 * [x] pgvector, embedding vector(1536) on activity_level_cache, match_activities() HNSW (`20260223000012_activity_cache_embeddings.sql`)
+* [x] Reshuffle schema: ALTER user_goals + milestones + user_profiles (`20260225000013_reshuffle_schema.sql`)
+* [x] New tables: scheduled_blocks, weekly_outcomes, reshuffle_history, calendar_snapshots (`20260225000014_new_tables.sql`)
 * [ ] tasks, task_handoffs
 * [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
@@ -155,6 +176,15 @@ RESEND_API_KEY=
 | DELETE | /api/v1/memory/:id | JWT | Soft-delete memory (core tier: soft only) |
 | GET | /api/v1/memory/context | JWT | Debug: return current memory context for user |
 | PATCH | /api/v1/goals/:goalId/milestones/:milestoneId/complete | JWT | Mark milestone complete → skill update + memory extraction |
+| GET | /api/v1/calendar/state?from=&days= | JWT | Calendar state: busy blocks + free slots |
+| POST | /api/v1/calendar/seed | JWT | Seed 14 days of mock calendar events |
+| PATCH | /api/v1/calendar/me/busy-blocks | JWT | Update recurring hard-wall busy blocks |
+| POST | /api/v1/goals/:id/reshuffle | JWT | Trigger strategic reshuffle → returns proposal (does NOT apply) |
+| GET | /api/v1/goals/:id/reshuffle/diff | JWT | Get pending reshuffle diff (old_plan vs new_plan) |
+| POST | /api/v1/goals/:id/reshuffle/confirm | JWT | Apply proposal + auto-chain plan-week |
+| POST | /api/v1/goals/:id/reshuffle/reject | JWT | Reject proposal — no changes |
+| POST | /api/v1/goals/:id/plan-week | JWT | Plan current week via DAILY_SCHEDULE LLM → save scheduled_blocks |
+| PATCH | /api/v1/scheduled-blocks/:id/complete | JWT | Mark block complete + energy pattern learning |
 
 ## **📋 TODO: Tiered Context Injection System**
 
