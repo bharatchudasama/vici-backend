@@ -172,6 +172,8 @@ export class GoalsService {
       userContext: '', // Mem0 context injected in Sprint 2
     });
 
+    // ── 7. Collect ALL tokens first (no streaming yet) → persist → then replay
+    // This guarantees phases/milestones are in DB even if the client disconnects.
     const tokens: string[] = [];
 
     try {
@@ -181,15 +183,14 @@ export class GoalsService {
         userMessage,
       })) {
         tokens.push(token);
-        yield { type: 'token', text: token };
       }
     } catch (err) {
       this.logger.error(`Breakdown stream failed: ${String(err)}`);
-      yield { type: 'error', message: 'AI breakdown failed mid-stream. Your goal was saved — retry breakdown from Goal Operations.' };
+      yield { type: 'error', message: 'AI breakdown failed. Your goal was saved — retry breakdown from Goal Operations.' };
       return;
     }
 
-    // ── 8. Parse + persist phases/milestones, emit done ───────────────────
+    // ── 8. Parse + persist phases/milestones (BEFORE yielding any tokens) ─
     const fullText = tokens.join('');
     let plan: BreakdownPlanJson;
     try {
@@ -202,7 +203,11 @@ export class GoalsService {
 
     const savedPhases = await this.savePlan(goal.id, user.id, plan, goal.start_date ?? new Date().toISOString().slice(0, 10));
 
-    // ── 9. Yield done first, then fire memory extraction (non-blocking) ───
+    // ── 9. Replay tokens to client, then yield done ───────────────────────
+    for (const token of tokens) {
+      yield { type: 'token', text: token };
+    }
+
     yield { type: 'done', goalId: goal.id, phases: savedPhases };
 
     const phasesSummary = savedPhases

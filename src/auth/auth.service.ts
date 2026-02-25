@@ -5,6 +5,8 @@ import {
   Logger,
   InternalServerErrorException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
@@ -14,7 +16,10 @@ import type { AuthUser } from './interfaces/auth-user.interface.js';
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly config: ConfigService,
+  ) {}
 
   async register(dto: RegisterDto): Promise<{ user: AuthUser }> {
     // 1. Create user in Supabase Auth (email auto-confirmed for MVP)
@@ -95,7 +100,15 @@ export class AuthService {
   async login(
     dto: LoginDto,
   ): Promise<{ accessToken: string; refreshToken: string; user: AuthUser }> {
-    const { data, error } = await this.supabase.admin.auth.signInWithPassword({
+    // Use a throwaway client for signInWithPassword to avoid polluting the
+    // singleton admin client's in-memory session, which would cause subsequent
+    // PostgREST calls to use the user JWT instead of the service-role key.
+    const throwawayClient = createClient(
+      this.config.getOrThrow<string>('SUPABASE_URL'),
+      this.config.getOrThrow<string>('SUPABASE_SERVICE_ROLE_KEY'),
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    );
+    const { data, error } = await throwawayClient.auth.signInWithPassword({
       email: dto.email,
       password: dto.password,
     });
