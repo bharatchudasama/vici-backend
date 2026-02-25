@@ -229,6 +229,12 @@ export class GoalsService {
   /**
    * Standalone SSE generator for re-streaming breakdown on an existing goal.
    * Keeps GET /goals/:id/breakdown alive for retry scenarios.
+   *
+   * Deletes existing phases/milestones before re-saving so retries don't
+   * hit duplicate key violations on (goal_id, phase_number).
+   *
+   * Collects all tokens before persisting to guarantee milestones are saved
+   * even if the client disconnects during token replay.
    */
   async *streamBreakdown(
     userId: string,
@@ -255,29 +261,74 @@ export class GoalsService {
       userContext: '',
     });
 
+    // ── Collect ALL tokens first (no streaming yet) ────────────────────────
     const tokens: string[] = [];
+    try {
+      for await (const token of this.llm.stream({
+        taskType: LlmTaskType.GOAL_BREAKDOWN,
+        systemPrompt: GOAL_BREAKDOWN_SYSTEM,
+        userMessage,
+      })) {
+        tokens.push(token);
+      }
+    } catch (err) {
+      this.logger.error(`Breakdown retry stream failed: ${String(err)}`);
+      yield { type: 'error', message: 'AI breakdown failed. Please try again.' };
+      return;
+    }
 
-    for await (const token of this.llm.stream({
-      taskType: LlmTaskType.GOAL_BREAKDOWN,
-      systemPrompt: GOAL_BREAKDOWN_SYSTEM,
-      userMessage,
-    })) {
-      tokens.push(token);
+    // ── Parse JSON before touching the DB ─────────────────────────────────
+    let plan: BreakdownPlanJson;
+    try {
+      plan = this.extractPlanJson(tokens.join(''));
+    } catch (err) {
+      this.logger.error(`Plan JSON parse failed on retry: ${String(err)}`);
+      yield { type: 'error', message: 'AI returned malformed JSON. Please try again.' };
+      return;
+    }
+
+    // ── Delete existing phases (cascades to milestones + weekly_outcomes) ──
+    const { error: deleteErr } = await this.supabase.admin
+      .from('goal_phases')
+      .delete()
+      .eq('goal_id', goalId)
+      .eq('user_id', userId);
+
+    if (deleteErr) {
+      this.logger.error(`Phase delete failed on retry: ${deleteErr.message}`);
+      yield { type: 'error', message: 'Failed to clear old plan. Please try again.' };
+      return;
+    }
+
+    // Also clear weekly_outcomes — they'll be re-seeded by savePlan
+    await this.supabase.admin
+      .from('weekly_outcomes')
+      .delete()
+      .eq('goal_id', goalId)
+      .eq('user_id', userId);
+
+    // ── Persist new plan ───────────────────────────────────────────────────
+    const savedPhases = await this.savePlan(
+      goalId,
+      userId,
+      plan,
+      goal.start_date ?? todayIso,
+    );
+
+    // ── Replay tokens then emit done ───────────────────────────────────────
+    for (const token of tokens) {
       yield { type: 'token', text: token };
     }
 
-    const fullText = tokens.join('');
-    const plan = this.extractPlanJson(fullText);
-    const savedPhases = await this.savePlan(goalId, userId, plan, goal.start_date ?? new Date().toISOString().slice(0, 10));
-    yield { type: 'done', phases: savedPhases };
+    yield { type: 'done', goalId, phases: savedPhases };
   }
 
   // ── Read ─────────────────────────────────────────────────────────────────
 
-  async findAll(userId: string): Promise<GoalRow[]> {
+  async findAll(userId: string): Promise<(GoalRow & { phase_count: number })[]> {
     const { data, error } = await this.supabase.admin
       .from('user_goals')
-      .select('*')
+      .select('*, goal_phases(count)')
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
@@ -286,7 +337,13 @@ export class GoalsService {
       throw new InternalServerErrorException('Failed to fetch goals');
     }
 
-    return (data ?? []) as GoalRow[];
+    return (data ?? []).map((g) => {
+      const row = g as Record<string, unknown>;
+      const phases = Array.isArray(row['goal_phases']) ? (row['goal_phases'] as Array<{ count: number }>) : [];
+      const phase_count = phases[0]?.count ?? 0;
+      const { goal_phases: _gp, ...rest } = row; // strip the raw count field
+      return { ...(rest as unknown as GoalRow), phase_count };
+    });
   }
 
   async findOne(userId: string, goalId: string): Promise<GoalRow> {

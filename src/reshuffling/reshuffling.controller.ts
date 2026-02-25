@@ -15,7 +15,7 @@ import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
 
-@Controller('api/v1')
+@Controller()
 @UseGuards(SupabaseAuthGuard)
 export class ReshufflingController {
   constructor(private readonly reshuffling: ReshufflingService) {}
