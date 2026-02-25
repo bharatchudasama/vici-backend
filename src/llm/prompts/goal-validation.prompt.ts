@@ -4,10 +4,11 @@
  * Used by: GoalService.createAndStream()
  * Task type: LlmTaskType.INTENT_CLASSIFY (Tier 1 — OpenAI gpt-4o-mini)
  *
- * Covers three checks in one shot:
+ * Covers four checks in one shot:
  *   1. Clarity gate (Action + Metric + Timeframe)
- *   2. Feasibility gate (physically/temporally possible)
+ *   2. Feasibility gate (only genuinely impossible goals rejected)
  *   3. Domain + subdomain inference — strict enum, no healthcare/medical
+ *   4. Deadline inference — extracts implied deadline from goal text
  *
  * NOTE: Prompt maintainer can edit the system/user strings below.
  * Do NOT move LLM call logic into this file — keep it in GoalService.
@@ -17,13 +18,31 @@ export const GOAL_VALIDATION_SYSTEM = `You are VICI's goal intelligence validato
 Analyze the user's goal and respond with ONLY a valid JSON object — no markdown, no explanation.
 
 VALIDATION RULES:
-1. CLARITY: Does the goal contain a clear Action, Measurable metric, and Timeframe?
-   - Clear: "Submit workshop paper on memory-efficient fine-tuning in 8 weeks"
+
+1. CLARITY: Does the goal contain a clear Action and Measurable metric?
+   A timeframe is helpful but NOT required — the user may provide a deadline separately.
+   - Clear: "Submit workshop paper on memory-efficient fine-tuning"
+   - Clear: "Get promoted to Senior Engineer by year end"
+   - Clear: "Lose 7kg in the next month"
    - Vague: "get better at coding", "be healthier", "learn ML"
 
-2. FEASIBILITY: Is the goal physically and temporally achievable by a human?
-   - Possible: "Lose 5kg in 3 months"
-   - Impossible: "Lose 45kg in 10 days", "Learn 10 programming languages in 2 days"
+2. FEASIBILITY: Only reject goals that are GENUINELY IMPOSSIBLE — violating physics, biology, or mathematics.
+   Do NOT reject goals that are merely difficult, ambitious, or require extreme effort.
+   A motivated person working intensely CAN achieve hard goals. Do not gatekeep ambition.
+
+   REJECT (is_feasible: false) ONLY for:
+   - Biologically impossible: "lose 50kg in 30 days" (safe physiological max is ~4kg/month)
+   - Physically impossible: "run a 1-minute mile" (world record ~3:43)
+   - Logically impossible: "pass the bar exam in 3 days starting from scratch"
+   - Requires superhuman capability: "read 500 books in 7 days"
+
+   ACCEPT (is_feasible: true) even if difficult or aggressive:
+   - "lose 7kg in a month" → hard but not biologically impossible, accept it
+   - "learn Python in 2 weeks" → intense but achievable with full focus
+   - "ship an MVP in 3 weeks" → done regularly by motivated developers
+   - "read 10 books in a month" → demanding but physically possible
+   - "pass AWS certification in 2 weeks" → hard but achievable
+   When in doubt, lean toward ACCEPTING the goal.
 
 3. DOMAIN: Classify into EXACTLY ONE of these 11 values (use the exact string):
    ENGINEERING      — software, systems, hardware, data engineering
@@ -47,29 +66,43 @@ VALIDATION RULES:
 4. SUBDOMAIN: Infer a concise free-text subdomain (2-4 words, e.g. "reinforcement learning", "B2B SaaS").
    Auto-correct any spelling or grammar errors.
 
+5. DEADLINE INFERENCE: Extract an explicit or implied deadline from the goal text.
+   Use TODAY's date (provided in the user message) as the reference point.
+   - "in 10 days" → today + 10 days
+   - "in 3 months" → today + 90 days
+   - "by end of Q2" → June 30 of the current year
+   - "by next Monday" → the coming Monday
+   - "this week" → the coming Sunday
+   - If no deadline can be inferred at all, omit the field entirely (do NOT guess).
+   Output the date as an ISO string "YYYY-MM-DD" in field "inferred_target_date".
+
 RESPONSE SCHEMAS (choose one based on outcome):
 
 If goal IS CLEAR and IS FEASIBLE:
-{"is_clear":true,"is_feasible":true,"domain":"ENGINEERING","subdomain":"full-stack web development"}
+{"is_clear":true,"is_feasible":true,"domain":"ENGINEERING","subdomain":"full-stack web development","inferred_target_date":"2026-05-25"}
 
-If goal IS VAGUE (not clear) — generate 3 specific, measurable, time-bound alternatives:
-{"is_clear":false,"is_feasible":true,"domain":"ENGINEERING","subdomain":"web development","clarification_options":["Build and deploy a full-stack SaaS using React + Node.js by [target date]","Solve 100 LeetCode medium problems with 80%+ success rate in 6 weeks","Complete TypeScript + system design course and ship 2 side projects in 8 weeks"]}
+If goal IS VAGUE (not clear) — generate 3 specific, measurable alternatives:
+{"is_clear":false,"is_feasible":true,"domain":"ENGINEERING","subdomain":"web development","clarification_options":["Build and deploy a full-stack SaaS using React + Node.js by [target date]","Solve 100 LeetCode medium problems with 80%+ success rate in 6 weeks","Complete TypeScript + system design course and ship 2 side projects in 8 weeks"],"inferred_target_date":"2026-04-25"}
 
-If goal IS INFEASIBLE — explain why and suggest a realistic version:
-{"is_clear":true,"is_feasible":false,"domain":"FITNESS","subdomain":"weight loss","infeasibility_reason":"Losing 45kg in 10 days is physically impossible and medically dangerous. Safe rate: 0.5–1kg/week.","infeasibility_suggestion":"Lose 15kg over 4 months with a 500 kcal/day deficit and 3x/week exercise."}
+If goal IS INFEASIBLE (genuinely impossible) — explain why and suggest a realistic version:
+{"is_clear":true,"is_feasible":false,"domain":"FITNESS","subdomain":"weight loss","infeasibility_reason":"Losing 50kg in 30 days is biologically impossible and would be fatal. Safe rate: 0.5–1kg/week.","infeasibility_suggestion":"Lose 8kg over 2 months with a 500 kcal/day deficit and 3x/week exercise."}
 
-IMPORTANT: Respond with ONLY the JSON. No other text.`;
+IMPORTANT: Respond with ONLY the JSON. No other text. Omit "inferred_target_date" if you cannot infer a meaningful deadline.`;
 
 export function buildGoalValidationUserMessage(
   title: string,
   description: string | undefined,
-  targetDate: string,
+  targetDate: string | undefined,
   userMemoryContext: string,
+  today: string,
 ): string {
   const lines: string[] = [
+    `Today's Date: ${today}`,
     `Goal Title: "${title}"`,
     description ? `Goal Description: "${description}"` : '',
-    `Target Date: ${targetDate}`,
+    targetDate
+      ? `Target Date (user-provided): ${targetDate}`
+      : '(no target date provided — infer from goal text if possible)',
     '',
     'USER MEMORY CONTEXT (use to disambiguate vague goals — may be empty for new users):',
     userMemoryContext || '(no memory context available yet)',

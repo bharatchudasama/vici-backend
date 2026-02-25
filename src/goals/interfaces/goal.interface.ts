@@ -51,6 +51,22 @@ export interface GoalValidationResult {
   // Populated when is_feasible === false
   infeasibility_reason?: string;
   infeasibility_suggestion?: string;
+  // Populated when the goal text contains an explicit or implied deadline
+  inferred_target_date?: string; // ISO "YYYY-MM-DD"
+}
+
+/** Shape returned by GET /api/v1/goals/dashboard */
+export interface GoalDashboardItem {
+  id: string;
+  title: string;
+  domain: GoalDomain;
+  subdomain: string | null;
+  target_date: string;
+  start_date: string;
+  phases: Array<PhaseRow & { milestones: MilestoneRow[] }>;
+  phase_progress: { total: number; completed: number };
+  current_week_milestones: MilestoneRow[];
+  next_week_milestones: MilestoneRow[];
 }
 
 /** Row returned from user_goals DB query. */
@@ -140,7 +156,7 @@ export interface WeeklyOutcomeRow {
 
 /** Subscription quota limits for active goals. */
 export const ACTIVE_GOAL_QUOTA: Record<string, number> = {
-  free: 1,
+  free: Infinity,
   pro: Infinity,
   team: Infinity,
   enterprise: Infinity,

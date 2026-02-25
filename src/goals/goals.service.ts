@@ -25,8 +25,10 @@ import {
   ACTIVE_GOAL_QUOTA,
   type GoalValidationResult,
   type GoalRow,
+  type PhaseRow,
   type MilestoneRow,
   type BreakdownPlanJson,
+  type GoalDashboardItem,
 } from './interfaces/goal.interface.js';
 
 @Injectable()
@@ -59,7 +61,11 @@ export class GoalsService {
     user: AuthUser,
     dto: CreateGoalDto,
   ): AsyncGenerator<Record<string, unknown>, void, unknown> {
-    // ── 1. Validate + infer domain (single Tier 1 call) ──────────────────
+    // Compute today once — used for validation, deadline inference, and breakdown
+    const todayDate = new Date();
+    const todayIso = todayDate.toISOString().slice(0, 10);
+
+    // ── 1. Validate + infer domain + extract deadline (single Tier 1 call) ─
     yield { type: 'validating' };
 
     let validation: GoalValidationResult;
@@ -69,6 +75,7 @@ export class GoalsService {
         dto.description,
         dto.target_date,
         '', // Mem0 context injected in Sprint 2
+        todayIso,
       );
     } catch (err) {
       this.logger.error(`Validation LLM call failed: ${String(err)}`);
@@ -90,7 +97,7 @@ export class GoalsService {
       return;
     }
 
-    // ── 3. Gate: reject infeasible goals ──────────────────────────────────
+    // ── 3. Gate: reject genuinely infeasible goals ────────────────────────
     if (!validation.is_feasible) {
       yield {
         type: 'validation_error',
@@ -101,8 +108,22 @@ export class GoalsService {
       return;
     }
 
-    // ── 4. Enforce active goal quota ──────────────────────────────────────
-    const limit = ACTIVE_GOAL_QUOTA[user.subscription_tier] ?? 1;
+    // ── 4. Resolve target_date (user-provided → inferred → 90-day default) ─
+    let resolvedTargetDate: string;
+    if (dto.target_date) {
+      resolvedTargetDate = dto.target_date;
+    } else if (validation.inferred_target_date) {
+      resolvedTargetDate = validation.inferred_target_date;
+      this.logger.log(`Deadline inferred from goal text: ${resolvedTargetDate}`);
+    } else {
+      const fallback = new Date(todayDate);
+      fallback.setDate(fallback.getDate() + 90);
+      resolvedTargetDate = fallback.toISOString().slice(0, 10);
+      this.logger.log(`No deadline found — defaulting to 90 days: ${resolvedTargetDate}`);
+    }
+
+    // ── 5. Enforce active goal quota ──────────────────────────────────────
+    const limit = ACTIVE_GOAL_QUOTA[user.subscription_tier] ?? Infinity;
     if (isFinite(limit)) {
       const { count, error: countErr } = await this.supabase.admin
         .from('user_goals')
@@ -119,13 +140,13 @@ export class GoalsService {
         yield {
           type: 'validation_error',
           code: 'QUOTA_EXCEEDED',
-          message: `Free tier allows ${limit} active goal. Upgrade to Pro for unlimited goals.`,
+          message: `You've reached the active goal limit. Upgrade to Pro for unlimited goals.`,
         };
         return;
       }
     }
 
-    // ── 5. Persist goal to DB ─────────────────────────────────────────────
+    // ── 6. Persist goal to DB ─────────────────────────────────────────────
     const { data: goalRow, error: insertErr } = await this.supabase.admin
       .from('user_goals')
       .insert({
@@ -134,8 +155,8 @@ export class GoalsService {
         description: dto.description?.trim() ?? null,
         domain: validation.domain,
         subdomain: validation.subdomain ?? null,
-        target_date: dto.target_date,
-        start_date: new Date().toISOString().slice(0, 10),
+        target_date: resolvedTargetDate,
+        start_date: todayIso,
         status: 'active',
       })
       .select()
@@ -149,12 +170,54 @@ export class GoalsService {
 
     const goal = goalRow as GoalRow;
 
-    // ── 6. Emit goal_created — client can store the goal ID immediately ────
+    // ── 7. Emit goal_created — client stores the goal ID immediately ───────
     yield { type: 'goal_created', goal };
 
-    // ── 7. Stream breakdown (Tier 3) in the same SSE connection ───────────
-    const todayDate = new Date();
-    const todayIso = todayDate.toISOString().slice(0, 10);
+    // ── 8. Fetch other active goals for cross-goal constraint context ──────
+    let otherActiveGoals: Array<{
+      title: string;
+      domain: string;
+      targetDate: string;
+      estimatedWeeklyHours: number;
+    }> = [];
+
+    try {
+      const { data: otherGoals } = await this.supabase.admin
+        .from('user_goals')
+        .select('id, title, domain, target_date, goal_phases(milestones(estimated_duration_minutes))')
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .neq('id', goal.id);
+
+      if (otherGoals && otherGoals.length > 0) {
+        otherActiveGoals = (otherGoals as Array<{
+          id: string;
+          title: string;
+          domain: string;
+          target_date: string;
+          goal_phases: Array<{ milestones: Array<{ estimated_duration_minutes: number }> }>;
+        }>).map((g) => {
+          const totalMins = g.goal_phases
+            .flatMap((ph) => ph.milestones)
+            .reduce((sum, m) => sum + (m.estimated_duration_minutes ?? 60), 0);
+          const remainingDays = Math.max(
+            7,
+            Math.ceil((new Date(g.target_date).getTime() - todayDate.getTime()) / 86_400_000),
+          );
+          const weeklyHours = Math.max(1, Math.round(totalMins / 60 / Math.ceil(remainingDays / 7)));
+          return {
+            title: g.title,
+            domain: g.domain,
+            targetDate: g.target_date,
+            estimatedWeeklyHours: weeklyHours,
+          };
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Could not fetch other active goals for constraints: ${String(err)}`);
+    }
+
+    // ── 9. Build breakdown prompt ──────────────────────────────────────────
     const deadline = new Date(goal.target_date);
     const daysUntilDeadline = Math.max(
       1,
@@ -170,11 +233,15 @@ export class GoalsService {
       targetDate: goal.target_date,
       daysUntilDeadline,
       userContext: '', // Mem0 context injected in Sprint 2
+      otherActiveGoals,
     });
 
-    // ── 7. Collect ALL tokens first (no streaming yet) → persist → then replay
-    // This guarantees phases/milestones are in DB even if the client disconnects.
-    const tokens: string[] = [];
+    // ── 10. Stream tokens live; persist plan after LLM finishes ───────────
+    // If the client disconnects mid-stream (generator .return() called),
+    // the finally block fires a background save so milestones are never lost.
+    let fullText = '';
+    let planSaved = false;
+    const startDate = goal.start_date ?? todayIso;
 
     try {
       for await (const token of this.llm.stream({
@@ -182,47 +249,56 @@ export class GoalsService {
         systemPrompt: GOAL_BREAKDOWN_SYSTEM,
         userMessage,
       })) {
-        tokens.push(token);
+        fullText += token;
+        yield { type: 'token', text: token };
       }
+
+      // LLM finished — parse and persist before emitting done
+      let plan: BreakdownPlanJson;
+      try {
+        plan = this.extractPlanJson(fullText);
+      } catch (err) {
+        this.logger.error(`Plan JSON parse failed: ${String(err)}`);
+        yield { type: 'error', message: 'AI returned malformed JSON. Your goal was saved — retry breakdown from Goal Operations.' };
+        return;
+      }
+
+      const savedPhases = await this.savePlan(goal.id, user.id, plan, startDate);
+      planSaved = true;
+
+      yield { type: 'done', goalId: goal.id, phases: savedPhases };
+
+      const phasesSummary = savedPhases
+        .map((p) => `Phase ${(p as { phase_number: number }).phase_number}: ${(p as { title: string }).title}`)
+        .join('; ');
+
+      void this.memory.extractAndStore({
+        userId: user.id,
+        sourceType: 'goal_created',
+        sourceId: goal.id,
+        content: `User created goal: "${goal.title}". Domain: ${goal.domain}${goal.subdomain ? ` / ${goal.subdomain}` : ''}. Target: ${goal.target_date}. Plan: ${phasesSummary}`,
+        goalId: goal.id,
+      }).catch((err: unknown) => {
+        this.logger.error(`Memory extraction failed silently: ${String(err)}`);
+      });
+
     } catch (err) {
       this.logger.error(`Breakdown stream failed: ${String(err)}`);
       yield { type: 'error', message: 'AI breakdown failed. Your goal was saved — retry breakdown from Goal Operations.' };
-      return;
+    } finally {
+      // Client disconnected mid-stream but we accumulated enough text — save in background
+      if (!planSaved && fullText.length > 100) {
+        void (async () => {
+          try {
+            const plan = this.extractPlanJson(fullText);
+            await this.savePlan(goal.id, user.id, plan, startDate);
+            this.logger.log(`Background savePlan completed for goal ${goal.id} after client disconnect`);
+          } catch {
+            // Partial text without sentinels — nothing we can save
+          }
+        })();
+      }
     }
-
-    // ── 8. Parse + persist phases/milestones (BEFORE yielding any tokens) ─
-    const fullText = tokens.join('');
-    let plan: BreakdownPlanJson;
-    try {
-      plan = this.extractPlanJson(fullText);
-    } catch (err) {
-      this.logger.error(`Plan JSON parse failed: ${String(err)}`);
-      yield { type: 'error', message: 'AI breakdown returned malformed JSON. Your goal was saved — retry breakdown from Goal Operations.' };
-      return;
-    }
-
-    const savedPhases = await this.savePlan(goal.id, user.id, plan, goal.start_date ?? new Date().toISOString().slice(0, 10));
-
-    // ── 9. Replay tokens to client, then yield done ───────────────────────
-    for (const token of tokens) {
-      yield { type: 'token', text: token };
-    }
-
-    yield { type: 'done', goalId: goal.id, phases: savedPhases };
-
-    const phasesSummary = savedPhases
-      .map((p) => `Phase ${(p as { phase_number: number }).phase_number}: ${(p as { title: string }).title}`)
-      .join('; ');
-
-    void this.memory.extractAndStore({
-      userId: user.id,
-      sourceType: 'goal_created',
-      sourceId: goal.id,
-      content: `User created goal: "${goal.title}". Domain: ${goal.domain}${goal.subdomain ? ` / ${goal.subdomain}` : ''}. Target: ${goal.target_date}. Plan: ${phasesSummary}`,
-      goalId: goal.id,
-    }).catch((err: unknown) => {
-      this.logger.error(`Memory extraction failed silently: ${String(err)}`);
-    });
   }
 
   // ── Retry breakdown for an existing goal ──────────────────────────────────
@@ -324,6 +400,81 @@ export class GoalsService {
   }
 
   // ── Read ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Multi-goal weekly dashboard — returns all active goals with:
+   *   - Full phase list + milestone counts
+   *   - current_week_milestones (week window contains today)
+   *   - next_week_milestones (week window is 7-13 days from today)
+   */
+  async getDashboard(userId: string): Promise<GoalDashboardItem[]> {
+    const { data, error } = await this.supabase.admin
+      .from('user_goals')
+      .select(`
+        id, title, domain, subdomain, target_date, start_date, status,
+        goal_phases (
+          id, phase_number, title, description, estimated_duration_days, status,
+          milestones (
+            id, title, description, effort_score, estimated_duration_minutes,
+            energy_level_required, week_number, week_start_date, week_end_date,
+            status, completed
+          )
+        )
+      `)
+      .eq('user_id', userId)
+      .eq('status', 'active')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      this.logger.error(`Dashboard query failed: ${error.message}`);
+      throw new InternalServerErrorException('Failed to fetch dashboard');
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const nextWeekStart = new Date();
+    nextWeekStart.setDate(nextWeekStart.getDate() + 7);
+    const nextWeekStartIso = nextWeekStart.toISOString().slice(0, 10);
+    const nextWeekEnd = new Date(nextWeekStart);
+    nextWeekEnd.setDate(nextWeekEnd.getDate() + 6);
+    const nextWeekEndIso = nextWeekEnd.toISOString().slice(0, 10);
+
+    return (data ?? []).map((g) => {
+      const goal = g as GoalRow & {
+        goal_phases: Array<PhaseRow & { milestones: MilestoneRow[] }>;
+      };
+
+      const allMilestones = goal.goal_phases.flatMap((ph) => ph.milestones ?? []);
+
+      const currentWeekMilestones = allMilestones.filter(
+        (m) => m.week_start_date != null && m.week_end_date != null
+          && m.week_start_date <= todayIso
+          && m.week_end_date >= todayIso,
+      );
+
+      const nextWeekMilestones = allMilestones.filter(
+        (m) => m.week_start_date != null && m.week_end_date != null
+          && m.week_start_date <= nextWeekEndIso
+          && m.week_end_date >= nextWeekStartIso
+          && !(m.week_start_date <= todayIso && m.week_end_date >= todayIso),
+      );
+
+      const totalPhases = goal.goal_phases.length;
+      const completedPhases = goal.goal_phases.filter((p) => p.status === 'completed').length;
+
+      return {
+        id: goal.id,
+        title: goal.title,
+        domain: goal.domain,
+        subdomain: goal.subdomain ?? null,
+        target_date: goal.target_date,
+        start_date: goal.start_date,
+        phases: goal.goal_phases,
+        phase_progress: { total: totalPhases, completed: completedPhases },
+        current_week_milestones: currentWeekMilestones,
+        next_week_milestones: nextWeekMilestones,
+      };
+    });
+  }
 
   async findAll(userId: string): Promise<(GoalRow & { phase_count: number })[]> {
     const { data, error } = await this.supabase.admin
@@ -493,14 +644,16 @@ export class GoalsService {
   private async validateAndInferGoal(
     title: string,
     description: string | undefined,
-    targetDate: string,
+    targetDate: string | undefined,
     userMemoryContext: string,
+    today: string,
   ): Promise<GoalValidationResult> {
     const userMessage = buildGoalValidationUserMessage(
       title,
       description,
       targetDate,
       userMemoryContext,
+      today,
     );
 
     const raw = await this.llm.complete({

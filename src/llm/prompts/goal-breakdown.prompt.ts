@@ -70,8 +70,28 @@ export function buildGoalBreakdownUserMessage(params: {
   targetDate: string;
   daysUntilDeadline: number;
   userContext: string;
+  /** Other active goals the user is already working on — use as time constraints. */
+  otherActiveGoals?: Array<{
+    title: string;
+    domain: string;
+    targetDate: string;
+    estimatedWeeklyHours: number;
+  }>;
 }): string {
-  const { title, description, domain, subdomain, today, targetDate, daysUntilDeadline, userContext } = params;
+  const { title, description, domain, subdomain, today, targetDate,
+          daysUntilDeadline, userContext, otherActiveGoals } = params;
+
+  const constraintsSection: string[] = [];
+  if (otherActiveGoals && otherActiveGoals.length > 0) {
+    constraintsSection.push(
+      '',
+      'EXISTING ACTIVE GOALS (treat as weekly time constraints — user is already working on these):',
+      ...otherActiveGoals.map(
+        (g) => `- "${g.title}" (${g.domain}, deadline: ${g.targetDate}, ~${g.estimatedWeeklyHours}h/week commitment)`,
+      ),
+      'Ensure this new goal\'s weekly milestone load is realistic given the above commitments.',
+    );
+  }
 
   return [
     `Goal: "${title}"`,
@@ -82,6 +102,7 @@ export function buildGoalBreakdownUserMessage(params: {
     '',
     'User Context (personalize the plan to this person):',
     userContext || '(new user — no context yet, use domain defaults)',
+    ...constraintsSection,
   ]
     .filter(Boolean)
     .join('\n');

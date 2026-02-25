@@ -81,6 +81,19 @@ export class GoalsController {
   }
 
   /**
+   * GET /api/v1/goals/dashboard
+   *
+   * Returns all active goals with current-week and next-week milestones
+   * plus phase progress — used by the multi-goal weekly dashboard.
+   *
+   * IMPORTANT: Declared before `:id` routes to avoid routing collision.
+   */
+  @Get('dashboard')
+  getDashboard(@CurrentUser() user: AuthUser) {
+    return this.goalsService.getDashboard(user.id);
+  }
+
+  /**
    * GET /api/v1/goals/:id/breakdown  (Server-Sent Events)
    *
    * Retry endpoint — re-streams breakdown for an already-created goal.

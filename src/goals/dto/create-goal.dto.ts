@@ -24,7 +24,12 @@ export class CreateGoalDto {
   @MaxLength(2000)
   description?: string;
 
-  /** ISO date string: "2026-08-01" */
+  /**
+   * ISO date string: "2026-08-01". Optional — if omitted, the server will
+   * attempt to infer the deadline from the goal title/description, then
+   * fall back to 90 days from today.
+   */
+  @IsOptional()
   @IsDateString({}, { message: 'target_date must be a valid ISO date (YYYY-MM-DD)' })
-  target_date!: string;
+  target_date?: string;
 }
