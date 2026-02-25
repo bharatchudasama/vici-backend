@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VICI — User Flow Monitor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #070c14;
+      --surface:  #0e1825;
+      --card:     #131f30;
+      --border:   #1c2d42;
+      --purple:   #7c3aed;
+      --purple-l: #a78bfa;
+      --blue:     #3b82f6;
+      --green:    #10b981;
+      --red:      #ef4444;
+      --amber:    #f59e0b;
+      --text:     #e2e8f0;
+      --muted:    #4a6280;
+      --subtle:   #1c2d42;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: 52px 1fr 180px;
+      grid-template-columns: 240px 1fr;
+      grid-template-areas:
+        "header header"
+        "sidebar main"
+        "log log";
+    }
+
+    /* ── Header ─────────────────────────────────────────────── */
+    header {
+      grid-area: header;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    header h1 {
+      font-size: 1.15rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, #a78bfa, #7c3aed);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .badge {
+      font-size: 0.68rem;
+      padding: 2px 8px;
+      background: var(--subtle);
+      color: var(--muted);
+      border-radius: 4px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    .header-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .link-back {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 5px;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .link-back:hover { color: var(--purple-l); border-color: var(--purple); }
+    #api-status { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .dot-green  { background: var(--green); }
+    .dot-red    { background: var(--red); }
+    .dot-yellow { background: var(--amber); animation: blink 1s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── Sidebar ─────────────────────────────────────────────── */
+    aside {
+      grid-area: sidebar;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      padding: 20px 16px;
+      overflow-y: auto;
+    }
+    .sidebar-title {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 10px;
+      border-radius: 8px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      transition: background 0.15s;
+      border: 1px solid transparent;
+    }
+    .step-item:hover { background: var(--card); }
+    .step-item.active {
+      background: rgba(124,58,237,0.12);
+      border-color: rgba(124,58,237,0.3);
+    }
+    .step-circle {
+      width: 26px;
+      height: 26px;
+      min-width: 26px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border: 2px solid var(--border);
+      color: var(--muted);
+      background: var(--surface);
+    }
+    .step-item.active .step-circle {
+      border-color: var(--purple);
+      color: var(--purple-l);
+      background: rgba(124,58,237,0.15);
+    }
+    .step-item.done .step-circle {
+      border-color: var(--green);
+      background: rgba(16,185,129,0.12);
+      color: var(--green);
+    }
+    .step-text { flex: 1; }
+    .step-name {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .step-item.active .step-name { color: var(--purple-l); }
+    .step-desc {
+      font-size: 0.68rem;
+      color: var(--muted);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
+    .sidebar-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 16px 0;
+    }
+
+    /* User card in sidebar */
+    .user-chip {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .user-chip-label { font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .user-chip-name { font-size: 0.82rem; font-weight: 600; color: var(--text); margin-top: 3px; }
+    .user-chip-email { font-size: 0.7rem; color: var(--muted); }
+    .skill-bar-wrap { margin-top: 8px; }
+    .skill-bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .skill-bar {
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .skill-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--purple), var(--blue));
+      border-radius: 2px;
+      transition: width 0.6s ease;
+    }
+
+    /* ── Main ────────────────────────────────────────────────── */
+    main {
+      grid-area: main;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    /* Step header */
+    .step-header {
+      margin-bottom: 20px;
+    }
+    .step-header-num {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--purple-l);
+      opacity: 0.7;
+    }
+    .step-header h2 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .step-header p {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--purple-l);
+      margin-bottom: 12px;
+    }
+
+    /* Forms */
+    .form-group { margin-bottom: 14px; }
+    .form-group label {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 500;
+    }
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-family: inherit;
+      transition: border-color 0.15s;
+    }
+    .form-group input:focus,
+    .form-group textarea:focus {
+      outline: none;
+      border-color: var(--purple);
+    }
+    .form-group textarea { resize: vertical; min-height: 70px; }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .form-row-3 {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 12px;
+    }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+    .tab {
+      padding: 7px 16px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      transition: all 0.15s;
+    }
+    .tab.active {
+      background: rgba(124,58,237,0.15);
+      border-color: var(--purple);
+      color: var(--purple-l);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn:hover { opacity: 0.88; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--purple); color: #fff; }
+    .btn-secondary { background: var(--subtle); color: var(--text); }
+    .btn-success { background: var(--green); color: #fff; }
+    .btn-full { width: 100%; justify-content: center; }
+    .btn-sm { padding: 6px 12px; font-size: 0.75rem; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Goal creation streaming */
+    .stream-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.76rem;
+      color: #93c5fd;
+      min-height: 80px;
+      max-height: 240px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-top: 12px;
+    }
+    .stream-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 20px;
+      margin-bottom: 8px;
+    }
+    .ss-idle     { background: var(--subtle);            color: var(--muted); }
+    .ss-thinking { background: rgba(124,58,237,0.15);    color: var(--purple-l); }
+    .ss-done     { background: rgba(16,185,129,0.12);    color: var(--green); }
+    .ss-error    { background: rgba(239,68,68,0.12);     color: var(--red); }
+
+    /* Phase / milestone timeline */
+    .phases-container { display: flex; flex-direction: column; gap: 12px; }
+    .phase-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .phase-header {
+      padding: 12px 16px;
+      background: rgba(124,58,237,0.06);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .phase-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--purple);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.65rem;
+      font-weight: 700;
+    }
+    .phase-title { font-size: 0.88rem; font-weight: 600; }
+    .phase-duration { margin-left: auto; font-size: 0.68rem; color: var(--muted); }
+    .milestones-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .milestone-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      transition: border-color 0.15s;
+    }
+    .milestone-item.selectable { cursor: pointer; }
+    .milestone-item.selectable:hover { border-color: var(--purple); }
+    .milestone-item.completed { opacity: 0.5; }
+    .milestone-item.selected {
+      border-color: var(--purple);
+      background: rgba(124,58,237,0.08);
+    }
+    .m-check {
+      width: 18px;
+      height: 18px;
+      min-width: 18px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      margin-top: 1px;
+    }
+    .m-check.done { background: var(--green); border-color: var(--green); color: #fff; }
+    .m-check.active { border-color: var(--purple); }
+    .m-title { font-size: 0.82rem; font-weight: 600; }
+    .m-desc { font-size: 0.72rem; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+    .m-id { font-size: 0.62rem; color: var(--muted); font-family: monospace; margin-top: 3px; }
+
+    /* Execute step */
+    .execute-goal-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .execute-goal-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .execute-goal-title { font-size: 1.1rem; font-weight: 700; margin-top: 4px; }
+    .progress-bar-wrap { margin-top: 12px; }
+    .progress-bar-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-bottom: 5px; }
+    .progress-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--purple), var(--blue));
+      border-radius: 3px;
+      transition: width 0.6s ease;
+    }
+
+    .current-milestone-card {
+      background: rgba(124,58,237,0.08);
+      border: 1px solid rgba(124,58,237,0.3);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .cm-label { font-size: 0.65rem; color: var(--purple-l); text-transform: uppercase; letter-spacing: 0.08em; }
+    .cm-title { font-size: 1rem; font-weight: 700; margin-top: 6px; }
+    .cm-desc { font-size: 0.8rem; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+    .cm-id { font-size: 0.62rem; color: var(--muted); font-family: monospace; margin-top: 8px; }
+
+    /* Growth / memory */
+    .skill-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .skill-level-display {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .skill-orb {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--purple), var(--blue));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .skill-info h3 { font-size: 1rem; font-weight: 700; }
+    .skill-info p { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+
+    .memory-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .memory-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.75rem;
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .memory-chip-type {
+      font-size: 0.6rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 3px;
+    }
+
+    /* Celebration */
+    .celebration {
+      text-align: center;
+      padding: 32px 20px;
+    }
+    .celebration .trophy { font-size: 2.5rem; margin-bottom: 12px; }
+    .celebration h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 6px; }
+    .celebration p { font-size: 0.82rem; color: var(--muted); }
+
+    /* Info / error banners */
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+    .banner-info  { background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25); color: #93c5fd; }
+    .banner-error { background: rgba(239,68,68,0.1);  border: 1px solid rgba(239,68,68,0.25);  color: #fca5a5; }
+    .banner-success { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.25); color: #6ee7b7; }
+
+    /* Spinner */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+
+    /* ── Activity Log ─────────────────────────────────────────── */
+    .activity-bar {
+      grid-area: log;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .activity-header {
+      padding: 8px 20px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .activity-feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .log-entry {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 0.72rem;
+      line-height: 1.5;
+    }
+    .log-time { color: var(--muted); font-family: monospace; flex-shrink: 0; }
+    .log-msg  { color: var(--text); }
+    .log-entry.info   .log-msg { color: #93c5fd; }
+    .log-entry.success .log-msg { color: #6ee7b7; }
+    .log-entry.error  .log-msg { color: #fca5a5; }
+    .log-entry.stream .log-msg { color: var(--purple-l); }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+    }
+    .empty-state .icon { font-size: 2rem; margin-bottom: 10px; }
+    .empty-state p { font-size: 0.82rem; line-height: 1.5; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────── -->
+<header>
+  <h1>VICI</h1>
+  <span class="badge">User Flow Monitor</span>
+  <div class="header-right">
+    <a href="/" class="link-back">← API Tester</a>
+    <div id="api-status">
+      <span class="dot dot-yellow" id="status-dot"></span>
+      <span id="status-text">Checking...</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Sidebar ─────────────────────────────────────────────────────── -->
+<aside id="sidebar">
+  <div class="sidebar-title">Journey Steps</div>
+  <div id="step-list"></div>
+
+  <hr class="sidebar-divider" />
+
+  <div id="user-sidebar"></div>
+</aside>
+
+<!-- ── Main Content ─────────────────────────────────────────────────── -->
+<main id="main-content"></main>
+
+<!-- ── Activity Log ─────────────────────────────────────────────────── -->
+<div class="activity-bar">
+  <div class="activity-header">Activity Log</div>
+  <div class="activity-feed" id="activity-feed">
+    <div class="log-entry info">
+      <span class="log-time">--:--:--</span>
+      <span class="log-msg">Waiting for actions...</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const BASE = '/api/v1';
+
+  // ── State ────────────────────────────────────────────────────────────
+  const state = {
+    currentStep: 1,
+    token: localStorage.getItem('vici_jwt') ?? '',
+    user: null,
+    goal: null,
+    goalId: localStorage.getItem('vici_goal_id') ?? '',
+    phases: [],
+    selectedMilestone: null,
+    completedMilestoneIds: JSON.parse(localStorage.getItem('vici_completed_ms') ?? '[]'),
+    memories: [],
+  };
+
+  const STEPS = [
+    { id: 1, name: 'Authenticate',   desc: 'Register or log in to VICI',              icon: '🔐' },
+    { id: 2, name: 'Set Your Goal',  desc: 'Tell VICI what you want to achieve',       icon: '🎯' },
+    { id: 3, name: 'Review Plan',    desc: 'See your AI-generated breakdown',          icon: '🗺️'  },
+    { id: 4, name: 'Execute',        desc: 'Work through milestones one by one',       icon: '⚡' },
+    { id: 5, name: 'Track Growth',   desc: 'Skill level, memories & personalization',  icon: '📈' },
+  ];
+
+  // ── Utilities ────────────────────────────────────────────────────────
+  function authHeaders(extra = {}) {
+    return {
+      'Content-Type': 'application/json',
+      ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
+      ...extra,
+    };
+  }
+
+  function addLog(msg, type = 'info') {
+    const feed = document.getElementById('activity-feed');
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+    const entry = document.createElement('div');
+    entry.className = `log-entry ${type}`;
+    entry.innerHTML = `<span class="log-time">${ts}</span><span class="log-msg">${msg}</span>`;
+    feed.appendChild(entry);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function stepDone(n) {
+    // A step is "done" if we have the required data
+    if (n === 1) return !!state.token;
+    if (n === 2) return !!state.goalId;
+    if (n === 3) return state.phases.length > 0;
+    if (n === 4) return state.completedMilestoneIds.length > 0;
+    return false;
+  }
+
+  function goToStep(n) {
+    state.currentStep = n;
+    renderSidebar();
+    renderMain();
+  }
+
+  // ── Sidebar rendering ────────────────────────────────────────────────
+  function renderSidebar() {
+    // Steps list
+    const list = document.getElementById('step-list');
+    list.innerHTML = '';
+    STEPS.forEach(s => {
+      const done    = stepDone(s.id);
+      const active  = state.currentStep === s.id;
+      const el = document.createElement('div');
+      el.className = `step-item ${active ? 'active' : ''} ${done && !active ? 'done' : ''}`;
+      el.onclick = () => goToStep(s.id);
+      el.innerHTML = `
+        <div class="step-circle">${done ? '✓' : s.id}</div>
+        <div class="step-text">
+          <div class="step-name">${s.icon} ${s.name}</div>
+          <div class="step-desc">${s.desc}</div>
+        </div>
+      `;
+      list.appendChild(el);
+    });
+
+    // User chip
+    const uc = document.getElementById('user-sidebar');
+    if (state.user) {
+      const lvl = state.user.skill_level ?? 0;
+      uc.innerHTML = `
+        <div class="user-chip">
+          <div class="user-chip-label">Logged in as</div>
+          <div class="user-chip-name">${state.user.name ?? state.user.email ?? 'User'}</div>
+          <div class="user-chip-email">${state.user.email ?? ''}</div>
+          <div class="skill-bar-wrap">
+            <div class="skill-bar-label">
+              <span>Skill Level</span>
+              <span>${lvl}</span>
+            </div>
+            <div class="skill-bar">
+              <div class="skill-bar-fill" style="width:${Math.min(lvl, 100)}%"></div>
+            </div>
+          </div>
+        </div>
+      `;
+    } else {
+      uc.innerHTML = `
+        <div class="user-chip" style="opacity:.5">
+          <div class="user-chip-label">Not authenticated</div>
+          <div class="user-chip-name">—</div>
+        </div>
+      `;
+    }
+  }
+
+  // ── Main content rendering ───────────────────────────────────────────
+  function renderMain() {
+    const main = document.getElementById('main-content');
+    switch (state.currentStep) {
+      case 1: main.innerHTML = renderStep1(); break;
+      case 2: main.innerHTML = renderStep2(); break;
+      case 3: main.innerHTML = renderStep3(); break;
+      case 4: main.innerHTML = renderStep4(); break;
+      case 5: main.innerHTML = renderStep5(); break;
+    }
+  }
+
+  // ── Step 1: Auth ─────────────────────────────────────────────────────
+  function renderStep1() {
+    const userCard = state.user ? `
+      <div class="banner banner-success">
+        ✅ Authenticated as <strong>${state.user.name ?? state.user.email}</strong>
+        &nbsp;·&nbsp; Skill Level: <strong>${state.user.skill_level ?? 0}</strong>
+      </div>
+      <button class="btn btn-primary" onclick="goToStep(2)">Continue → Set Your Goal</button>
+    ` : '';
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 1 of 5</div>
+        <h2>🔐 Authenticate</h2>
+        <p>Register a new account or log in with existing credentials. Your JWT is stored locally.</p>
+      </div>
+
+      ${userCard}
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab active" id="tab-login"   onclick="switchTab('login')">Login</button>
+          <button class="tab"        id="tab-register" onclick="switchTab('register')">Register</button>
+        </div>
+
+        <div class="tab-content active" id="tc-login">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Email</label>
+              <input type="email" id="login-email" placeholder="you@example.com" />
+            </div>
+            <div class="form-group">
+              <label>Password</label>
+              <input type="password" id="login-password" placeholder="••••••••" />
+            </div>
+          </div>
+          <button class="btn btn-primary btn-full" onclick="doLogin()">Login</button>
+        </div>
+
+        <div class="tab-content" id="tc-register">
+          <div class="form-row-3">
+            <div class="form-group">
+              <label>Full Name</label>
+              <input id="reg-name" placeholder="Jane Smith" />
+            </div>
+            <div class="form-group">
+              <label>Email</label>
+              <input type="email" id="reg-email" placeholder="jane@example.com" />
+            </div>
+            <div class="form-group">
+              <label>Password (min 8 chars)</label>
+              <input type="password" id="reg-password" placeholder="••••••••" />
+            </div>
+          </div>
+          <button class="btn btn-primary btn-full" onclick="doRegister()">Create Account</button>
+        </div>
+      </div>
+
+      ${state.token && !state.user ? `
+        <div class="banner banner-info">JWT detected in local storage. Loading profile...</div>
+      ` : ''}
+    `;
+  }
+
+  function switchTab(name) {
+    ['login','register'].forEach(t => {
+      document.getElementById(`tab-${t}`).classList.toggle('active', t === name);
+      document.getElementById(`tc-${t}`).classList.toggle('active', t === name);
+    });
+  }
+
+  async function doLogin() {
+    const email = document.getElementById('login-email').value.trim();
+    const pwd   = document.getElementById('login-password').value;
+    if (!email || !pwd) { addLog('Email and password required', 'error'); return; }
+    addLog(`Logging in as ${email}...`);
+    try {
+      const r = await fetch(`${BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: pwd }),
+      });
+      const data = await r.json();
+      if (!r.ok) { addLog(`Login failed: ${data.message ?? JSON.stringify(data)}`, 'error'); return; }
+      if (data.accessToken) {
+        state.token = data.accessToken;
+        localStorage.setItem('vici_jwt', data.accessToken);
+        addLog('JWT stored. Fetching profile...', 'success');
+        await loadProfile();
+        goToStep(1); // re-render with user card
+      } else {
+        addLog(`Login failed: ${JSON.stringify(data)}`, 'error');
+      }
+    } catch (e) { addLog(`Network error: ${e.message}`, 'error'); }
+  }
+
+  async function doRegister() {
+    const name     = document.getElementById('reg-name').value.trim();
+    const email    = document.getElementById('reg-email').value.trim();
+    const password = document.getElementById('reg-password').value;
+    if (!name || !email || !password) { addLog('All fields required', 'error'); return; }
+    addLog(`Registering ${email}...`);
+    try {
+      const r = await fetch(`${BASE}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const data = await r.json();
+      if (!r.ok) { addLog(`Register failed: ${data.message ?? JSON.stringify(data)}`, 'error'); return; }
+      if (data.accessToken) {
+        state.token = data.accessToken;
+        localStorage.setItem('vici_jwt', data.accessToken);
+        addLog(`Account created! Logged in as ${email}`, 'success');
+        await loadProfile();
+        goToStep(1);
+      } else {
+        addLog(`Registration response: ${JSON.stringify(data)}`, 'info');
+      }
+    } catch (e) { addLog(`Network error: ${e.message}`, 'error'); }
+  }
+
+  async function loadProfile() {
+    if (!state.token) return;
+    try {
+      const r = await fetch(`${BASE}/auth/me`, { headers: authHeaders() });
+      if (r.ok) {
+        // /auth/me returns { user: {...}, skill_levels: [{domain, subdomain, skill_level},...] }
+        const data = await r.json();
+        const skillLevels = data.skill_levels ?? [];
+        const totalSkill  = skillLevels.reduce((sum, l) => sum + (l.skill_level ?? 0), 0);
+        state.user = {
+          ...(data.user ?? data),
+          skill_levels: skillLevels,
+          skill_level:  totalSkill,
+        };
+        addLog(`Profile loaded: ${state.user.name ?? state.user.email} · Total Skill ${totalSkill}`, 'success');
+        renderSidebar();
+      }
+    } catch (e) { addLog(`Profile fetch failed: ${e.message}`, 'error'); }
+  }
+
+  // ── Step 2: Create Goal ───────────────────────────────────────────────
+  function renderStep2() {
+    if (!state.token) return `
+      <div class="step-header"><div class="step-header-num">Step 2 of 5</div><h2>🎯 Set Your Goal</h2></div>
+      <div class="banner banner-error">⚠️ Please authenticate first (Step 1).</div>
+      <button class="btn btn-secondary" onclick="goToStep(1)">← Go to Authenticate</button>
+    `;
+
+    const existingGoalBanner = state.goalId ? `
+      <div class="banner banner-success">
+        ✅ Active goal loaded: <code style="font-size:0.7rem">${state.goalId}</code>
+        &nbsp;<button class="btn btn-sm btn-secondary" onclick="loadExistingGoal()">Load Plan →</button>
+      </div>
+    ` : '';
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 2 of 5</div>
+        <h2>🎯 Set Your Goal</h2>
+        <p>Describe what you want to accomplish. VICI will validate your goal and stream a personalized AI breakdown.</p>
+      </div>
+
+      ${existingGoalBanner}
+
+      <div class="card">
+        <div class="card-title">Goal Details</div>
+        <div class="form-group">
+          <label>Goal Title <span style="color:var(--red)">*</span></label>
+          <input id="goal-title" placeholder='e.g. "Ship a NestJS SaaS MVP in 10 weeks"' style="font-size:0.95rem;padding:12px" />
+        </div>
+        <div class="form-group">
+          <label>Description <span style="color:var(--muted)">(optional)</span></label>
+          <textarea id="goal-desc" placeholder="Add context, constraints, or background..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Target Date <span style="color:var(--red)">*</span></label>
+          <input type="date" id="goal-date" />
+        </div>
+        <button class="btn btn-primary btn-full" id="create-goal-btn" onclick="doCreateGoal()">
+          Create Goal & Stream Breakdown
+        </button>
+      </div>
+
+      <div id="goal-stream-area" style="display:none">
+        <div id="stream-status-badge" class="stream-status ss-thinking">
+          <span class="spinner"></span> VICI is analyzing your goal...
+        </div>
+        <div class="stream-box" id="stream-box">Connecting to stream...</div>
+      </div>
+
+      <div id="goal-created-area" style="display:none">
+        <div class="banner banner-success" id="goal-created-banner"></div>
+        <button class="btn btn-primary" onclick="goToStep(3)">Review Your Plan →</button>
+      </div>
+    `;
+  }
+
+  async function loadExistingGoal() {
+    addLog(`Loading existing goal ${state.goalId}...`);
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}`, { headers: authHeaders() });
+      if (!r.ok) { addLog('Failed to load goal', 'error'); return; }
+      const data = await r.json();
+      state.goal = data;
+      state.phases = data.phases ?? [];
+      addLog(`Goal loaded: "${data.title}" with ${state.phases.length} phase(s)`, 'success');
+      goToStep(3);
+    } catch (e) { addLog(`Error: ${e.message}`, 'error'); }
+  }
+
+  async function doCreateGoal() {
+    const title       = document.getElementById('goal-title').value.trim();
+    const description = document.getElementById('goal-desc').value.trim() || undefined;
+    const target_date = document.getElementById('goal-date').value;
+    if (!title || !target_date) { addLog('Title and target date are required', 'error'); return; }
+
+    document.getElementById('create-goal-btn').disabled = true;
+    document.getElementById('goal-stream-area').style.display = 'block';
+    document.getElementById('goal-created-area').style.display = 'none';
+
+    const box = document.getElementById('stream-box');
+    box.textContent = '';
+    addLog(`Creating goal: "${title}"`, 'info');
+
+    function setStreamStatus(cls, text) {
+      const badge = document.getElementById('stream-status-badge');
+      if (!badge) return;
+      badge.className = `stream-status ${cls}`;
+      badge.innerHTML = cls === 'ss-thinking'
+        ? `<span class="spinner"></span> ${text}`
+        : text;
+    }
+
+    try {
+      const resp = await fetch(`${BASE}/goals`, {
+        method: 'POST',
+        headers: authHeaders({ Accept: 'text/event-stream' }),
+        body: JSON.stringify({ title, description, target_date }),
+      });
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) { addLog('Stream closed', 'stream'); break; }
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+
+        for (const part of parts) {
+          if (!part.startsWith('data:')) continue;
+          const raw = part.slice(5).trim();
+          let ev;
+          try { ev = JSON.parse(raw); } catch { continue; }
+
+          if (ev.type === 'validating') {
+            setStreamStatus('ss-thinking', 'Validating goal with AI...');
+            addLog('VICI is validating your goal...', 'stream');
+
+          } else if (ev.type === 'validation_error') {
+            setStreamStatus('ss-error', '❌ Validation failed');
+            addLog(`Validation error: ${ev.code}`, 'error');
+            if (ev.code === 'GOAL_TOO_VAGUE') {
+              box.textContent = `⚠️ Goal is too vague.\n\n${ev.message}\n\nTry one of these:\n`;
+              if (ev.options) ev.options.forEach((o, i) => { box.textContent += `  ${i + 1}. ${o}\n`; });
+            } else if (ev.code === 'GOAL_NOT_FEASIBLE') {
+              box.textContent = `⚠️ Goal not feasible.\n\n${ev.reason}\n\n💡 ${ev.suggestion}`;
+            } else {
+              box.textContent = JSON.stringify(ev, null, 2);
+            }
+            document.getElementById('create-goal-btn').disabled = false;
+
+          } else if (ev.type === 'goal_created') {
+            state.goal   = ev.goal;
+            state.goalId = ev.goal.id;
+            localStorage.setItem('vici_goal_id', ev.goal.id);
+            setStreamStatus('ss-thinking', '✅ Goal saved · Streaming breakdown...');
+            addLog(`Goal created: ${ev.goal.id} (${ev.goal.domain})`, 'success');
+            box.textContent = `✅ Goal: ${ev.goal.title}\nDomain: ${ev.goal.domain} → ${ev.goal.subdomain ?? 'n/a'}\n\n--- AI Breakdown ---\n`;
+
+          } else if (ev.type === 'token') {
+            box.textContent += ev.text;
+            box.scrollTop = box.scrollHeight;
+
+          } else if (ev.type === 'done') {
+            setStreamStatus('ss-done', '✅ Breakdown complete');
+            addLog(`Breakdown done. ${ev.phases?.length ?? 0} phase(s) generated.`, 'success');
+            state.phases = ev.phases ?? [];
+            box.textContent += '\n\n✅ BREAKDOWN COMPLETE';
+            const banner = document.getElementById('goal-created-banner');
+            banner.textContent = `Goal "${state.goal?.title ?? title}" created successfully with ${state.phases.length} phase(s).`;
+            document.getElementById('goal-created-area').style.display = 'block';
+            document.getElementById('create-goal-btn').disabled = false;
+            renderSidebar();
+
+          } else if (ev.type === 'error') {
+            setStreamStatus('ss-error', '❌ Error');
+            addLog(`Stream error: ${ev.message}`, 'error');
+            box.textContent += `\n\n❌ Error: ${ev.message}`;
+            document.getElementById('create-goal-btn').disabled = false;
+          }
+        }
+      }
+    } catch (e) {
+      addLog(`Network error: ${e.message}`, 'error');
+      document.getElementById('create-goal-btn').disabled = false;
+    }
+  }
+
+  // ── Step 3: Review Plan ───────────────────────────────────────────────
+  function renderStep3() {
+    if (!state.goalId) return `
+      <div class="step-header"><div class="step-header-num">Step 3 of 5</div><h2>🗺️ Review Plan</h2></div>
+      <div class="banner banner-error">No goal found. Create one in Step 2 first.</div>
+      <button class="btn btn-secondary" onclick="goToStep(2)">← Set Your Goal</button>
+    `;
+
+    const goalTitle = state.goal?.title ?? state.goalId;
+
+    const phasesHtml = state.phases.length > 0
+      ? renderPhasesHtml()
+      : `<div class="banner banner-info">No breakdown data yet.
+           <button class="btn btn-sm btn-secondary" onclick="fetchAndRenderBreakdown()" style="margin-left:10px">Load from API</button>
+         </div>`;
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 3 of 5</div>
+        <h2>🗺️ Review Your Plan</h2>
+        <p>Your AI-generated roadmap for: <strong>${goalTitle}</strong></p>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="fetchAndRenderBreakdown()">Refresh Plan</button>
+        <button class="btn btn-primary" onclick="goToStep(4)">Start Executing →</button>
+      </div>
+
+      <div id="phases-container">
+        ${phasesHtml}
+      </div>
+    `;
+  }
+
+  function renderPhasesHtml() {
+    return state.phases.map((phase, pi) => {
+      const milestones = (phase.milestones ?? []).map((m, mi) => {
+        const done = state.completedMilestoneIds.includes(m.id);
+        return `
+          <div class="milestone-item ${done ? 'completed' : ''}">
+            <div class="m-check ${done ? 'done' : ''}">${done ? '✓' : ''}</div>
+            <div>
+              <div class="m-title">${m.title ?? m.name ?? `Milestone ${mi+1}`}</div>
+              <div class="m-desc">${m.description ?? ''}</div>
+              <div class="m-id">ID: ${m.id}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="phase-card">
+          <div class="phase-header">
+            <div class="phase-num">${pi + 1}</div>
+            <div class="phase-title">${phase.title ?? phase.name ?? `Phase ${pi+1}`}</div>
+            <div class="phase-duration">${phase.duration_weeks ? `${phase.duration_weeks}w` : ''}</div>
+          </div>
+          <div class="milestones-list">
+            ${milestones || '<div class="m-desc" style="padding:4px 0">No milestones listed</div>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function fetchAndRenderBreakdown() {
+    if (!state.goalId) { addLog('No goal ID to fetch', 'error'); return; }
+    addLog(`Fetching goal details for ${state.goalId}...`);
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}`, { headers: authHeaders() });
+      if (!r.ok) { addLog('Failed to fetch goal', 'error'); return; }
+      const data = await r.json();
+      state.goal   = data;
+      state.phases = data.phases ?? [];
+      addLog(`Plan loaded: ${state.phases.length} phase(s)`, 'success');
+      document.getElementById('phases-container').innerHTML =
+        state.phases.length ? renderPhasesHtml() : '<div class="banner banner-info">No phases found in this goal.</div>';
+    } catch (e) { addLog(`Error: ${e.message}`, 'error'); }
+  }
+
+  // ── Step 4: Execute ───────────────────────────────────────────────────
+  function renderStep4() {
+    if (!state.goalId) return `
+      <div class="step-header"><div class="step-header-num">Step 4 of 5</div><h2>⚡ Execute</h2></div>
+      <div class="banner banner-error">No goal found. Create one in Step 2 first.</div>
+      <button class="btn btn-secondary" onclick="goToStep(2)">← Set Your Goal</button>
+    `;
+
+    // Flatten all milestones to find first incomplete
+    const allMs = state.phases.flatMap(p => p.milestones ?? []);
+    const incomplete = allMs.filter(m => !state.completedMilestoneIds.includes(m.id));
+    const completed  = allMs.filter(m =>  state.completedMilestoneIds.includes(m.id));
+    const total      = allMs.length;
+    const doneCount  = completed.length;
+    const pct        = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    const current = state.selectedMilestone ?? incomplete[0] ?? null;
+
+    const goalTitle = state.goal?.title ?? 'Your Goal';
+
+    const milestonePickerHtml = incomplete.length > 0 ? `
+      <div class="card">
+        <div class="card-title">Select Milestone to Complete</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${incomplete.slice(0, 8).map(m => `
+            <div class="milestone-item selectable ${current?.id === m.id ? 'selected' : ''}"
+                 onclick="selectMilestone('${m.id}')">
+              <div class="m-check ${current?.id === m.id ? 'active' : ''}"></div>
+              <div>
+                <div class="m-title">${m.title ?? m.name ?? m.id}</div>
+                <div class="m-id">ID: ${m.id}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const noPhasesNote = total === 0 ? `
+      <div class="banner banner-info">
+        No milestones loaded yet.
+        <button class="btn btn-sm btn-secondary" onclick="goToStep(3)" style="margin-left:8px">Load Plan First</button>
+      </div>
+    ` : '';
+
+    const currentMilestoneHtml = current ? `
+      <div class="current-milestone-card">
+        <div class="cm-label">Current Milestone</div>
+        <div class="cm-title">${current.title ?? current.name ?? 'Milestone'}</div>
+        <div class="cm-desc">${current.description ?? 'No description provided.'}</div>
+        <div class="cm-id">Goal ID: ${state.goalId}<br>Milestone ID: ${current.id}</div>
+      </div>
+      <button class="btn btn-success btn-full" id="complete-btn" onclick="doCompleteMilestone('${current.id}')">
+        ✓ Mark Milestone Complete
+      </button>
+    ` : (doneCount > 0 && incomplete.length === 0 ? `
+      <div class="celebration">
+        <div class="trophy">🏆</div>
+        <h3>All milestones complete!</h3>
+        <p>Head to Step 5 to review your growth.</p>
+        <button class="btn btn-primary" style="margin-top:12px" onclick="goToStep(5)">View Growth →</button>
+      </div>
+    ` : '');
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 4 of 5</div>
+        <h2>⚡ Execute</h2>
+        <p>Work through your milestones. Each completion updates your skill level and extracts memories.</p>
+      </div>
+
+      <div class="execute-goal-card">
+        <div class="execute-goal-label">Active Goal</div>
+        <div class="execute-goal-title">${goalTitle}</div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-label">
+            <span>Progress</span>
+            <span>${doneCount} / ${total} milestones · ${pct}%</span>
+          </div>
+          <div class="progress-bar">
+            <div class="progress-bar-fill" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>
+
+      ${noPhasesNote}
+      ${currentMilestoneHtml}
+      ${milestonePickerHtml}
+
+      <div style="display:flex;gap:10px;margin-top:4px">
+        <button class="btn btn-secondary btn-sm" onclick="goToStep(3)">← Review Plan</button>
+        <button class="btn btn-secondary btn-sm" onclick="goToStep(5)">View Growth →</button>
+      </div>
+    `;
+  }
+
+  function selectMilestone(id) {
+    const allMs = state.phases.flatMap(p => p.milestones ?? []);
+    state.selectedMilestone = allMs.find(m => m.id === id) ?? null;
+    renderMain();
+  }
+
+  async function doCompleteMilestone(milestoneId) {
+    if (!state.goalId || !milestoneId) { addLog('Missing goal or milestone ID', 'error'); return; }
+    const btn = document.getElementById('complete-btn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Completing...'; }
+    addLog(`Completing milestone ${milestoneId}...`);
+    try {
+      const r = await fetch(`${BASE}/goals/${state.goalId}/milestones/${milestoneId}/complete`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        addLog(`Failed: ${data.message ?? JSON.stringify(data)}`, 'error');
+        if (btn) { btn.disabled = false; btn.textContent = '✓ Mark Milestone Complete'; }
+        return;
+      }
+      addLog(`Milestone complete! Skill update + memory extraction running in background.`, 'success');
+      state.completedMilestoneIds.push(milestoneId);
+      localStorage.setItem('vici_completed_ms', JSON.stringify(state.completedMilestoneIds));
+      state.selectedMilestone = null;
+      await loadProfile(); // refresh skill level
+      renderMain();
+      renderSidebar();
+    } catch (e) {
+      addLog(`Error: ${e.message}`, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '✓ Mark Milestone Complete'; }
+    }
+  }
+
+  // ── Step 5: Growth ────────────────────────────────────────────────────
+  function renderStep5() {
+    if (!state.token) return `
+      <div class="step-header"><div class="step-header-num">Step 5 of 5</div><h2>📈 Track Growth</h2></div>
+      <div class="banner banner-error">Please authenticate first.</div>
+    `;
+
+    const user = state.user;
+    const lvl  = user?.skill_level ?? 0;
+    const skillLevels = user?.skill_levels ?? [];
+
+    // Per-domain skill rows
+    const domainRows = skillLevels.length > 0
+      ? skillLevels.map(l => `
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <div style="min-width:160px">
+              <div style="font-size:0.75rem;font-weight:600">${l.domain}</div>
+              <div style="font-size:0.65rem;color:var(--muted)">${l.subdomain || 'general'}</div>
+            </div>
+            <div style="flex:1">
+              <div class="skill-bar">
+                <div class="skill-bar-fill" style="width:${Math.min(l.skill_level, 100)}%"></div>
+              </div>
+            </div>
+            <div style="min-width:28px;text-align:right;font-size:0.8rem;font-weight:700;color:var(--purple-l)">${l.skill_level}</div>
+          </div>
+        `).join('')
+      : '<div class="banner banner-info">No domain skill data yet. Complete a milestone first.</div>';
+
+    const memoriesHtml = state.memories.length > 0 ? `
+      <div class="card">
+        <div class="card-title">Memory Facts (${state.memories.length})</div>
+        <div class="memory-grid">
+          ${state.memories.map(m => `
+            <div class="memory-chip">
+              <div class="memory-chip-type">${m.tier ?? m.source_type ?? 'fact'}</div>
+              ${m.content ?? m.text ?? JSON.stringify(m)}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : `
+      <div class="card">
+        <div class="card-title">Memory Facts</div>
+        <div class="banner banner-info">No memories yet. Complete milestones to generate memory extractions.</div>
+      </div>
+    `;
+
+    return `
+      <div class="step-header">
+        <div class="step-header-num">Step 5 of 5</div>
+        <h2>📈 Track Growth</h2>
+        <p>Your personalization profile built from your progress.</p>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="refreshGrowth()">Refresh</button>
+        <button class="btn btn-secondary btn-sm" onclick="goToStep(4)">← Back to Execute</button>
+      </div>
+
+      <div class="skill-card">
+        <div class="card-title">Skill Profile</div>
+        <div class="skill-level-display" style="margin-bottom:16px">
+          <div class="skill-orb">${lvl}</div>
+          <div class="skill-info">
+            <h3>${user?.name ?? user?.email ?? 'User'}</h3>
+            <p>Total Skill Points · ${user?.email ?? ''}</p>
+          </div>
+        </div>
+        <div class="card-title" style="margin-bottom:10px">Domain Breakdown</div>
+        ${domainRows}
+      </div>
+
+      ${memoriesHtml}
+
+      <div class="card">
+        <div class="card-title">Goal Summary</div>
+        ${state.goal ? `
+          <div class="form-group">
+            <label>Title</label>
+            <div style="font-size:0.85rem;color:var(--text)">${state.goal.title}</div>
+          </div>
+          <div class="form-group">
+            <label>Domain</label>
+            <div style="font-size:0.85rem;color:var(--text)">${state.goal.domain ?? '—'} → ${state.goal.subdomain ?? '—'}</div>
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <div style="font-size:0.85rem;color:var(--green)">${state.goal.status ?? 'active'}</div>
+          </div>
+          <div class="form-group">
+            <label>Goal ID</label>
+            <code style="font-size:0.72rem;color:var(--muted)">${state.goal.id}</code>
+          </div>
+        ` : `<div class="banner banner-info">No goal data. Complete Step 2 first.</div>`}
+      </div>
+
+      <div class="card">
+        <div class="card-title">Milestones Completed</div>
+        <div style="font-size:2rem;font-weight:800;color:var(--green);margin-bottom:4px">${state.completedMilestoneIds.length}</div>
+        <div style="font-size:0.75rem;color:var(--muted)">out of ${state.phases.flatMap(p=>p.milestones??[]).length} total milestones</div>
+        ${state.completedMilestoneIds.length > 0 ? `
+          <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px">
+            ${state.completedMilestoneIds.map(id => `
+              <code style="font-size:0.62rem;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.25);padding:2px 6px;border-radius:4px;color:#6ee7b7">${id.slice(0,8)}…</code>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  async function refreshGrowth() {
+    addLog('Refreshing growth data...');
+    await loadProfile();
+    await loadMemories();
+    renderMain();
+    renderSidebar();
+  }
+
+  async function loadMemories() {
+    if (!state.token) return;
+    try {
+      const r = await fetch(`${BASE}/memory`, { headers: authHeaders() });
+      if (r.ok) {
+        const data = await r.json();
+        state.memories = Array.isArray(data) ? data : (data.memories ?? data.data ?? []);
+        addLog(`Loaded ${state.memories.length} memories`, 'success');
+      }
+    } catch (e) { addLog(`Memory fetch failed: ${e.message}`, 'error'); }
+  }
+
+  // ── Health check ─────────────────────────────────────────────────────
+  async function checkHealth() {
+    try {
+      const r = await fetch('/health');
+      const ok = r.ok;
+      document.getElementById('status-dot').className = `dot ${ok ? 'dot-green' : 'dot-red'}`;
+      document.getElementById('status-text').textContent = ok ? 'API Online' : 'API Offline';
+    } catch {
+      document.getElementById('status-dot').className = 'dot dot-red';
+      document.getElementById('status-text').textContent = 'API Offline';
+    }
+  }
+
+  // ── Init ─────────────────────────────────────────────────────────────
+  window.addEventListener('load', async () => {
+    // Set default date (3 months out) — only matters for step 2
+    const d = new Date();
+    d.setMonth(d.getMonth() + 3);
+    window._defaultDate = d.toISOString().slice(0, 10);
+
+    checkHealth();
+
+    // If we have a token, try to load the profile right away
+    if (state.token) {
+      await loadProfile();
+      if (state.user) {
+        addLog(`Welcome back, ${state.user.name ?? state.user.email}!`, 'success');
+        // If we also have a goal ID, advance to step 2+ automatically
+        if (state.goalId) {
+          addLog(`Existing goal detected: ${state.goalId}`, 'info');
+          state.currentStep = 2; // Let user decide whether to load or create
+        }
+      }
+    }
+
+    renderSidebar();
+    renderMain();
+
+    // Set date after render
+    const dateEl = document.getElementById('goal-date');
+    if (dateEl) dateEl.value = window._defaultDate;
+  });
+
+  // Patch renderMain to set date when step 2 renders
+  const _origRenderMain = renderMain;
+  window.renderMain = function() {
+    _origRenderMain();
+    const dateEl = document.getElementById('goal-date');
+    if (dateEl && window._defaultDate) dateEl.value = window._defaultDate;
+  };
+</script>
+</body>
+</html>
