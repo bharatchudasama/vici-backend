@@ -49,3 +49,59 @@ export class JoinRequestDto {
   @MaxLength(500)
   message?: string;
 }
+
+export class CreateChannelDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  description?: string;
+
+  @IsOptional()
+  @IsIn(['text', 'announcement', 'forum'])
+  type?: 'text' | 'announcement' | 'forum';
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  position?: number;
+}
+
+export class UpdateChannelDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  description?: string;
+
+  @IsOptional()
+  @IsIn(['text', 'announcement', 'forum'])
+  type?: 'text' | 'announcement' | 'forum';
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  position?: number;
+}
+
+export class PostChannelMessageDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  content!: string;
+
+  @IsOptional()
+  @IsString()
+  parent_id?: string;
+}

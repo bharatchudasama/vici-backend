@@ -14,10 +14,11 @@ import type {
   CohortMemberRow,
   CohortMemberWithProfile,
   CohortMessageRow,
+  CohortChannelRow,
   JoinRequestRow,
   CohortMemberRole,
 } from './interfaces/cohort.interface.js';
-import type { CreateCohortDto } from './dto/create-cohort.dto.js';
+import type { CreateCohortDto, CreateChannelDto, UpdateChannelDto } from './dto/create-cohort.dto.js';
 
 @Injectable()
 export class CohortService {
@@ -30,10 +31,8 @@ export class CohortService {
 
   // ── Create ─────────────────────────────────────────────────────────────────
 
-  async create(userId: string, dto: CreateCohortDto): Promise<CohortRow> {
+  async create(userId: string, dto: CreateCohortDto): Promise<CohortRow & { channels: CohortChannelRow[] }> {
     const joinMode = dto.join_mode ?? 'open';
-
-    // Auto-generate invite code for invite-mode cohorts
     const inviteCode =
       joinMode === 'invite' ? randomBytes(8).toString('base64url').slice(0, 10) : undefined;
 
@@ -66,8 +65,271 @@ export class CohortService {
       status: 'active',
     });
 
-    this.logger.log(`Cohort created: ${newCohort.cohort_id} by ${userId}`);
-    return newCohort;
+    // Auto-create 3 default channels
+    const defaultChannels = [
+      { cohort_id: newCohort.cohort_id, name: 'general', type: 'text', position: 0, is_default: true },
+      { cohort_id: newCohort.cohort_id, name: 'wins', type: 'text', position: 1, is_default: false },
+      { cohort_id: newCohort.cohort_id, name: 'resources', type: 'announcement', position: 2, is_default: false },
+    ];
+
+    const { data: channels } = await this.supabase.admin
+      .from('cohort_channels')
+      .insert(defaultChannels)
+      .select();
+
+    this.logger.log(`Cohort created: ${newCohort.cohort_id} by ${userId} with ${(channels ?? []).length} channels`);
+    return { ...newCohort, channels: (channels ?? []) as CohortChannelRow[] };
+  }
+
+  // ── Channel CRUD ───────────────────────────────────────────────────────────
+
+  async createChannel(userId: string, cohortId: string, dto: CreateChannelDto): Promise<CohortChannelRow> {
+    await this.verifyAdminRole(userId, cohortId);
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_channels')
+      .insert({
+        cohort_id: cohortId,
+        name: dto.name.toLowerCase().replace(/\s+/g, '-'),
+        description: dto.description ?? null,
+        type: dto.type ?? 'text',
+        position: dto.position ?? 99,
+        is_default: false,
+      })
+      .select()
+      .single();
+
+    if (error || !data) {
+      throw new BadRequestException(`Failed to create channel: ${error?.message ?? 'unknown'}`);
+    }
+
+    return data as CohortChannelRow;
+  }
+
+  async getChannels(userId: string, cohortId: string): Promise<CohortChannelRow[]> {
+    await this.verifyMembership(userId, cohortId);
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_channels')
+      .select('*')
+      .eq('cohort_id', cohortId)
+      .order('position', { ascending: true });
+
+    if (error) {
+      this.logger.error(`getChannels failed: ${error.message}`);
+      return [];
+    }
+
+    return (data ?? []) as CohortChannelRow[];
+  }
+
+  async updateChannel(userId: string, cohortId: string, channelId: string, dto: UpdateChannelDto): Promise<CohortChannelRow> {
+    await this.verifyAdminRole(userId, cohortId);
+
+    const updates: Record<string, unknown> = {};
+    if (dto.name !== undefined) updates['name'] = dto.name.toLowerCase().replace(/\s+/g, '-');
+    if (dto.description !== undefined) updates['description'] = dto.description;
+    if (dto.type !== undefined) updates['type'] = dto.type;
+    if (dto.position !== undefined) updates['position'] = dto.position;
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_channels')
+      .update(updates)
+      .eq('channel_id', channelId)
+      .eq('cohort_id', cohortId)
+      .select()
+      .single();
+
+    if (error || !data) {
+      throw new BadRequestException(`Failed to update channel: ${error?.message ?? 'unknown'}`);
+    }
+
+    return data as CohortChannelRow;
+  }
+
+  async deleteChannel(userId: string, cohortId: string, channelId: string): Promise<void> {
+    await this.verifyAdminRole(userId, cohortId);
+
+    const { data: channel } = await this.supabase.admin
+      .from('cohort_channels')
+      .select('is_default')
+      .eq('channel_id', channelId)
+      .eq('cohort_id', cohortId)
+      .maybeSingle();
+
+    if (!channel) throw new NotFoundException('Channel not found');
+    if ((channel as { is_default: boolean }).is_default) {
+      throw new BadRequestException('Cannot delete the default channel');
+    }
+
+    await this.supabase.admin
+      .from('cohort_channels')
+      .delete()
+      .eq('channel_id', channelId)
+      .eq('cohort_id', cohortId);
+  }
+
+  /** Returns the default (#general) channel for a cohort */
+  async getDefaultChannel(cohortId: string): Promise<CohortChannelRow | null> {
+    const { data } = await this.supabase.admin
+      .from('cohort_channels')
+      .select('*')
+      .eq('cohort_id', cohortId)
+      .eq('is_default', true)
+      .maybeSingle();
+
+    return (data as CohortChannelRow | null) ?? null;
+  }
+
+  // ── Channel messages ───────────────────────────────────────────────────────
+
+  async getChannelMessages(
+    userId: string,
+    cohortId: string,
+    channelId: string,
+    cursor?: Date,
+    limit: number = 20,
+  ): Promise<CohortMessageRow[]> {
+    await this.verifyMembership(userId, cohortId);
+    await this.verifyChannelBelongsToCohort(channelId, cohortId);
+
+    let query = this.supabase.admin
+      .from('cohort_messages')
+      .select('*')
+      .eq('channel_id', channelId)
+      .is('parent_id', null)  // top-level messages only (not replies)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (cursor) {
+      query = query.lt('created_at', cursor.toISOString());
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      this.logger.error(`getChannelMessages failed: ${error.message}`);
+      return [];
+    }
+
+    return (data ?? []) as CohortMessageRow[];
+  }
+
+  async postChannelMessage(
+    userId: string,
+    cohortId: string,
+    channelId: string,
+    content: string,
+    parentId?: string,
+  ): Promise<CohortMessageRow> {
+    await this.verifyMembership(userId, cohortId);
+    await this.verifyChannelBelongsToCohort(channelId, cohortId);
+
+    // Announcement channels: only admin/mod can post
+    const { data: channel } = await this.supabase.admin
+      .from('cohort_channels')
+      .select('type')
+      .eq('channel_id', channelId)
+      .maybeSingle();
+
+    if (channel && (channel as { type: string }).type === 'announcement') {
+      await this.verifyAdminRole(userId, cohortId);
+    }
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_messages')
+      .insert({
+        cohort_id: cohortId,
+        channel_id: channelId,
+        user_id: userId,
+        content,
+        parent_id: parentId ?? null,
+      })
+      .select()
+      .single();
+
+    if (error || !data) {
+      throw new BadRequestException(`Failed to post message: ${error?.message ?? 'unknown'}`);
+    }
+
+    return data as CohortMessageRow;
+  }
+
+  async getThreadReplies(
+    userId: string,
+    cohortId: string,
+    channelId: string,
+    parentMessageId: string,
+    limit: number = 50,
+  ): Promise<CohortMessageRow[]> {
+    await this.verifyMembership(userId, cohortId);
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_messages')
+      .select('*')
+      .eq('parent_id', parentMessageId)
+      .order('created_at', { ascending: true })
+      .limit(limit);
+
+    if (error) return [];
+    return (data ?? []) as CohortMessageRow[];
+  }
+
+  // ── Legacy message methods (keep for backward compat, delegate to default channel) ──
+
+  async getMessages(
+    userId: string,
+    cohortId: string,
+    cursor?: Date,
+    limit: number = 20,
+  ): Promise<CohortMessageRow[]> {
+    await this.verifyMembership(userId, cohortId);
+
+    let query = this.supabase.admin
+      .from('cohort_messages')
+      .select('*')
+      .eq('cohort_id', cohortId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (cursor) {
+      query = query.lt('created_at', cursor.toISOString());
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      this.logger.error(`getMessages failed: ${error.message}`);
+      return [];
+    }
+
+    return (data ?? []) as CohortMessageRow[];
+  }
+
+  async postMessage(
+    userId: string,
+    cohortId: string,
+    content: string,
+  ): Promise<CohortMessageRow> {
+    await this.verifyMembership(userId, cohortId);
+
+    // Find default channel
+    const defaultChannel = await this.getDefaultChannel(cohortId);
+
+    const { data, error } = await this.supabase.admin
+      .from('cohort_messages')
+      .insert({
+        cohort_id: cohortId,
+        channel_id: defaultChannel?.channel_id ?? null,
+        user_id: userId,
+        content,
+      })
+      .select()
+      .single();
+
+    if (error || !data) {
+      throw new BadRequestException(`Failed to post message: ${error?.message ?? 'unknown'}`);
+    }
+
+    return data as CohortMessageRow;
   }
 
   // ── Join ───────────────────────────────────────────────────────────────────
@@ -75,12 +337,10 @@ export class CohortService {
   async join(userId: string, cohortId: string, message?: string): Promise<{ status: string }> {
     const cohort = await this.getCohortOrThrow(cohortId);
 
-    // Check capacity
     if (cohort.max_members !== null && cohort.member_count >= cohort.max_members) {
       throw new ConflictException('This cohort is at maximum capacity');
     }
 
-    // Check already a member
     const { data: existing } = await this.supabase.admin
       .from('cohort_members')
       .select('status')
@@ -109,21 +369,17 @@ export class CohortService {
       return { status: 'active' };
     }
 
-    // join_mode === 'request'
-    // Upsert member row with pending status
     await this.supabase.admin.from('cohort_members').upsert(
       { cohort_id: cohortId, user_id: userId, role: 'member', status: 'pending' },
       { onConflict: 'cohort_id,user_id' },
     );
 
-    // Insert join request record
     await this.supabase.admin.from('cohort_join_requests').insert({
       cohort_id: cohortId,
       user_id: userId,
       message: message ?? null,
     });
 
-    // Notify admins/moderators
     const { data: admins } = await this.supabase.admin
       .from('cohort_members')
       .select('user_id')
@@ -153,9 +409,7 @@ export class CohortService {
       .eq('invite_code', inviteCode)
       .maybeSingle();
 
-    if (error || !cohort) {
-      throw new NotFoundException('Invalid invite code');
-    }
+    if (error || !cohort) throw new NotFoundException('Invalid invite code');
 
     const c = cohort as CohortRow;
 
@@ -163,7 +417,6 @@ export class CohortService {
       throw new ConflictException('This cohort is at maximum capacity');
     }
 
-    // Check if already a member
     const { data: existing } = await this.supabase.admin
       .from('cohort_members')
       .select('status')
@@ -182,7 +435,6 @@ export class CohortService {
       { onConflict: 'cohort_id,user_id' },
     );
 
-    this.logger.log(`User ${userId} joined cohort ${c.cohort_id} via invite code`);
     return c;
   }
 
@@ -201,8 +453,6 @@ export class CohortService {
     }
 
     const role = (membership as { role: CohortMemberRole }).role;
-
-    // If last admin — perform admin succession before leaving
     if (role === 'admin') {
       await this.handleAdminSuccession(cohortId, userId);
     }
@@ -225,20 +475,17 @@ export class CohortService {
       throw new ConflictException('Cohort is at maximum capacity');
     }
 
-    // Approve request
     await this.supabase.admin
       .from('cohort_join_requests')
       .update({ status: 'approved', reviewed_by: adminUserId, reviewed_at: new Date().toISOString() })
       .eq('request_id', requestId);
 
-    // Activate member
     await this.supabase.admin
       .from('cohort_members')
       .update({ status: 'active' })
       .eq('cohort_id', request.cohort_id)
       .eq('user_id', request.user_id);
 
-    // Notify the requesting user
     setImmediate(() => {
       void this.notifications.create(
         request.user_id,
@@ -261,14 +508,12 @@ export class CohortService {
       .update({ status: 'rejected', reviewed_by: adminUserId, reviewed_at: new Date().toISOString() })
       .eq('request_id', requestId);
 
-    // Remove pending member row
     await this.supabase.admin
       .from('cohort_members')
       .delete()
       .eq('cohort_id', request.cohort_id)
       .eq('user_id', request.user_id);
 
-    // Notify the requesting user
     setImmediate(() => {
       void this.notifications.create(
         request.user_id,
@@ -282,10 +527,6 @@ export class CohortService {
 
   // ── Discovery ──────────────────────────────────────────────────────────────
 
-  /**
-   * Pure SQL: suggest up to 3 public cohorts matching a goal domain.
-   * No LLM needed — just domain match + sort by member_count DESC.
-   */
   async suggestForGoal(domain: string): Promise<CohortRow[]> {
     const { data, error } = await this.supabase.admin
       .from('cohorts')
@@ -305,7 +546,6 @@ export class CohortService {
   }
 
   async search(query: string): Promise<CohortRow[]> {
-    // Use ilike for MVP (GIN full-text search requires different RPC pattern)
     const { data, error } = await this.supabase.admin
       .from('cohorts')
       .select('*')
@@ -397,57 +637,6 @@ export class CohortService {
     return (data ?? []) as JoinRequestRow[];
   }
 
-  // ── Messages ───────────────────────────────────────────────────────────────
-
-  async getMessages(
-    userId: string,
-    cohortId: string,
-    cursor?: Date,
-    limit: number = 20,
-  ): Promise<CohortMessageRow[]> {
-    await this.verifyMembership(userId, cohortId);
-
-    let query = this.supabase.admin
-      .from('cohort_messages')
-      .select('*')
-      .eq('cohort_id', cohortId)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (cursor) {
-      query = query.lt('created_at', cursor.toISOString());
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      this.logger.error(`getMessages failed: ${error.message}`);
-      return [];
-    }
-
-    return (data ?? []) as CohortMessageRow[];
-  }
-
-  async postMessage(
-    userId: string,
-    cohortId: string,
-    content: string,
-  ): Promise<CohortMessageRow> {
-    await this.verifyMembership(userId, cohortId);
-
-    const { data, error } = await this.supabase.admin
-      .from('cohort_messages')
-      .insert({ cohort_id: cohortId, user_id: userId, content })
-      .select()
-      .single();
-
-    if (error || !data) {
-      throw new BadRequestException(`Failed to post message: ${error?.message ?? 'unknown'}`);
-    }
-
-    return data as CohortMessageRow;
-  }
-
   // ── Private helpers ────────────────────────────────────────────────────────
 
   private async getCohortOrThrow(cohortId: string): Promise<CohortRow> {
@@ -457,10 +646,7 @@ export class CohortService {
       .eq('cohort_id', cohortId)
       .maybeSingle();
 
-    if (error || !data) {
-      throw new NotFoundException(`Cohort ${cohortId} not found`);
-    }
-
+    if (error || !data) throw new NotFoundException(`Cohort ${cohortId} not found`);
     return data as CohortRow;
   }
 
@@ -471,10 +657,7 @@ export class CohortService {
       .eq('request_id', requestId)
       .maybeSingle();
 
-    if (error || !data) {
-      throw new NotFoundException(`Join request ${requestId} not found`);
-    }
-
+    if (error || !data) throw new NotFoundException(`Join request ${requestId} not found`);
     return data as JoinRequestRow;
   }
 
@@ -507,11 +690,18 @@ export class CohortService {
     }
   }
 
-  /**
-   * Promote oldest moderator → if none, oldest member → if none, cohort orphans (fine for MVP).
-   */
+  private async verifyChannelBelongsToCohort(channelId: string, cohortId: string): Promise<void> {
+    const { data } = await this.supabase.admin
+      .from('cohort_channels')
+      .select('channel_id')
+      .eq('channel_id', channelId)
+      .eq('cohort_id', cohortId)
+      .maybeSingle();
+
+    if (!data) throw new NotFoundException('Channel not found in this cohort');
+  }
+
   private async handleAdminSuccession(cohortId: string, leavingUserId: string): Promise<void> {
-    // Check if this user is the ONLY admin
     const { count } = await this.supabase.admin
       .from('cohort_members')
       .select('*', { count: 'exact', head: true })
@@ -519,9 +709,8 @@ export class CohortService {
       .eq('role', 'admin')
       .eq('status', 'active');
 
-    if ((count ?? 0) > 1) return; // Other admins exist — no succession needed
+    if ((count ?? 0) > 1) return;
 
-    // Find oldest moderator
     const { data: mods } = await this.supabase.admin
       .from('cohort_members')
       .select('user_id')
@@ -537,7 +726,6 @@ export class CohortService {
     if (mods && mods.length > 0) {
       successorId = (mods[0] as { user_id: string }).user_id;
     } else {
-      // Fall back to oldest active member
       const { data: members } = await this.supabase.admin
         .from('cohort_members')
         .select('user_id')

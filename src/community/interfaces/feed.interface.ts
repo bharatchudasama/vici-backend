@@ -8,6 +8,10 @@ export interface PostRow {
   visibility: 'public' | 'cohort' | 'circle';
   created_at: string;
   updated_at: string;
+  // Day 16 additions (populated by DB triggers)
+  reaction_count: number | null;
+  comment_count: number | null;
+  top_reactions: Record<string, number> | null;
 }
 
 export interface FeedItem {
@@ -21,6 +25,11 @@ export interface FeedItem {
     user_id: string;
     display_name: string;
   };
+  // Day 16 additions
+  reaction_count: number;
+  comment_count: number;
+  top_reactions: Record<string, number>;
+  my_reaction: string | null;
 }
 
 export interface CreatePostDto {

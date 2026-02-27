@@ -38,6 +38,24 @@ export interface CohortMessageRow {
   content: string;
   is_system: boolean;
   created_at: string;
+  // Day 14 additions
+  channel_id: string | null;
+  parent_id: string | null;
+  reply_count: number;
+  // Day 15 additions
+  is_vici_request: boolean | null;
+  vici_response: string | null;
+}
+
+export interface CohortChannelRow {
+  channel_id: string;
+  cohort_id: string;
+  name: string;
+  description: string | null;
+  type: 'text' | 'announcement' | 'forum';
+  position: number;
+  is_default: boolean;
+  created_at: string;
 }
 
 export interface JoinRequestRow {

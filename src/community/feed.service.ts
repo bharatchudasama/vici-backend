@@ -61,10 +61,6 @@ export class FeedService {
     const relevanceWeight = Math.min(rawSigmoid, max_relevance_cap);
 
     // ── 5. Fetch posts with scoring ───────────────────────────────────────────
-    // Score = recency_decay + domain_boost
-    // recency_decay = exp(-0.1 * days_ago)
-    // domain_boost  = relevance_weight if same domain else (1 - relevance_weight) * 0.3
-    // We compute this in SQL, passing relevance_weight as a parameter.
     const cursorIso = cursor.toISOString();
 
     const { data: posts, error } = await this.supabase.admin
@@ -77,7 +73,10 @@ export class FeedService {
         content,
         domain,
         visibility,
-        created_at
+        created_at,
+        reaction_count,
+        comment_count,
+        top_reactions
       `)
       .eq('visibility', 'public')
       .lte('created_at', cursorIso)
@@ -91,7 +90,7 @@ export class FeedService {
 
     const rawPosts = (posts ?? []) as PostRow[];
 
-    // Score in application layer (avoids SQL complexity + uses config values correctly)
+    // Score in application layer
     const cursorMs = cursor.getTime();
     const msPerDay = 86400000;
 
@@ -121,7 +120,10 @@ export class FeedService {
       authorMap.set(p.user_id, (doc['display_name'] as string) ?? (doc['name'] as string) ?? 'Anonymous');
     }
 
-    return topPosts.map((p) => ({
+    // ── 7. Enrich with user reactions ─────────────────────────────────────────
+    const enriched = await this.enrichWithUserReactions(userId, topPosts);
+
+    return enriched.map((p) => ({
       post_id: p.post_id,
       post_type: p.post_type,
       content: p.content,
@@ -132,7 +134,35 @@ export class FeedService {
         user_id: p.user_id,
         display_name: authorMap.get(p.user_id) ?? 'Anonymous',
       },
+      reaction_count: p.reaction_count ?? 0,
+      comment_count: p.comment_count ?? 0,
+      top_reactions: p.top_reactions ?? {},
+      my_reaction: p.my_reaction,
     }));
+  }
+
+  async enrichWithUserReactions(
+    userId: string,
+    posts: PostRow[],
+  ): Promise<(PostRow & { score: number; my_reaction: string | null })[]> {
+    const postsWithScore = posts as (PostRow & { score: number })[];
+    if (postsWithScore.length === 0) {
+      return postsWithScore.map((p) => ({ ...p, my_reaction: null }));
+    }
+
+    const postIds = postsWithScore.map((p) => p.post_id);
+    const { data: reactions } = await this.supabase.admin
+      .from('post_reactions')
+      .select('post_id, emoji')
+      .eq('user_id', userId)
+      .in('post_id', postIds);
+
+    const reactionMap = new Map<string, string>();
+    for (const r of (reactions ?? []) as Array<{ post_id: string; emoji: string }>) {
+      reactionMap.set(r.post_id, r.emoji);
+    }
+
+    return postsWithScore.map((p) => ({ ...p, my_reaction: reactionMap.get(p.post_id) ?? null }));
   }
 
   async createPost(

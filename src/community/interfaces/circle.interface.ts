@@ -5,6 +5,8 @@ export interface CircleRow {
   match_id: string | null;
   created_by: string | null;
   created_at: string;
+  // Day 15 addition
+  e2ee_enabled: boolean | null;
 }
 
 export interface CircleMemberRow {
@@ -20,6 +22,15 @@ export interface CircleMessageRow {
   content: string;
   is_system: boolean;
   created_at: string;
+  // Day 15 E2EE additions
+  encrypted_content: string | null;
+  ephemeral_pubkey: string | null;
+  nonce: string | null;
+  e2ee: boolean | null;
+  // Day 15 VICI additions
+  is_vici_request: boolean | null;
+  vici_query: string | null;
+  vici_response: string | null;
 }
 
 export interface CircleWithLastMessage {

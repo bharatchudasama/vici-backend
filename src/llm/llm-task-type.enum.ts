@@ -24,6 +24,7 @@ export enum LlmTaskType {
   INSIGHT_GENERATION = 'INSIGHT_GENERATION', // explain analytics in natural language
   EMAIL_DRAFT = 'EMAIL_DRAFT', // draft outgoing email body
   DAILY_SCHEDULE = 'DAILY_SCHEDULE', // schedule weekly targets into calendar time slots
+  CHAT_ASSIST = 'CHAT_ASSIST', // VICI in-chat contextual assistant (streaming)
 
   // ── Tier 3: Complex reasoning (Anthropic claude-sonnet-4-5 — SSE stream) ──
   GOAL_BREAKDOWN = 'GOAL_BREAKDOWN', // goal → phases → milestones JSON

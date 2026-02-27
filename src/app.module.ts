@@ -12,6 +12,7 @@ import { PersonalizationModule } from './personalization/personalization.module.
 import { CalendarModule } from './calendar/calendar.module.js';
 import { ReshufflingModule } from './reshuffling/reshuffling.module.js';
 import { CommunityModule } from './community/community.module.js';
+import { MessagingModule } from './messaging/messaging.module.js';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { CommunityModule } from './community/community.module.js';
     CalendarModule,
     ReshufflingModule,
     CommunityModule,
+    MessagingModule,
   ],
   controllers: [AppController],
   providers: [],
