@@ -6,6 +6,7 @@ export interface PostRow {
   content: string;
   domain: string | null;
   visibility: 'public' | 'cohort' | 'circle';
+  media_urls: string[];
   created_at: string;
   updated_at: string;
   // Day 16 additions (populated by DB triggers)
@@ -19,6 +20,7 @@ export interface FeedItem {
   post_type: string;
   content: string;
   domain: string | null;
+  media_urls: string[];
   created_at: string;
   score: number;
   author: {
@@ -37,4 +39,17 @@ export interface CreatePostDto {
   post_type?: 'update' | 'milestone_share' | 'question' | 'insight' | 'goal_announcement';
   goal_id?: string;
   visibility?: 'public' | 'cohort' | 'circle';
+  media_urls?: string[];
+}
+
+export interface UploadUrlRequest {
+  file_name: string;
+  content_type: string;
+}
+
+export interface UploadUrlResponse {
+  upload_url: string;
+  public_url: string;
+  path: string;
+  expires_in: number;
 }

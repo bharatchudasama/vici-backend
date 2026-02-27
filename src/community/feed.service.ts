@@ -73,6 +73,7 @@ export class FeedService {
         content,
         domain,
         visibility,
+        media_urls,
         created_at,
         reaction_count,
         comment_count,
@@ -128,6 +129,7 @@ export class FeedService {
       post_type: p.post_type,
       content: p.content,
       domain: p.domain,
+      media_urls: p.media_urls ?? [],
       created_at: p.created_at,
       score: p.score,
       author: {
@@ -179,6 +181,7 @@ export class FeedService {
         content: dto.content,
         domain: domain ?? null,
         visibility: dto.visibility ?? 'public',
+        media_urls: dto.media_urls ?? [],
       })
       .select()
       .single();
