@@ -5,10 +5,10 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 3
-* **Active Day:** Day 11 (Day 10 COMPLETE)
-* **Current Task:** Community Matching
+* **Active Day:** Day 14 (Day 13 COMPLETE)
+* **Current Task:** Agentic Execution
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-02-25
+* **Last Updated:** 2026-02-27
 
 ## **✅ Completed Milestones**
 
@@ -43,6 +43,40 @@
   * [x] GoalsService.savePlan() updated — assigns week_number/week_start/week_end to milestones + seeds weekly_outcomes
   * [x] Energy pattern learning on scheduled_block completion (PATCH /scheduled-blocks/:id/complete)
   * [x] Demo page `/1` updated — Step 6 Reshuffle & Calendar with side-by-side diff UI
+  * [x] `tsc --noEmit` → 0 errors
+* [x] **Day 11-12: Community Matching** (2026-02-27)
+  * [x] Migration `20260226000015_community_matching.sql`: match_profiles, matches, posts, feed_config tables + RLS + HNSW indexes + ALTER user_goals share_activity
+  * [x] TAG_EXTRACTION task type (Tier 1, gpt-4o-mini) added to LlmTaskType enum + OPENAI_TASK_TYPES routing
+  * [x] CommunityModule: MatchProfileBuilderService + MatchingService + FeedService + SeedService + 3 controllers
+  * [x] MatchProfileBuilderService: dual-embedding (expertise_embedding + needs_embedding), TAG_EXTRACTION via LLM, parallel embed/tag generation, upsert with change detection
+  * [x] MatchingService: one-directional seeker.needs ↔ candidate.expertise; pgvector fallback scoring; skill_bonus + tag_bonus; 3-component final_score; expireStaleSuggestions
+  * [x] FeedService: continuous sigmoid blend (read from feed_config table, zero hardcoded thresholds); autoPost() for goal create/milestone complete events
+  * [x] SeedService: 30 archetype users (20 mentors + 10 seekers) with goals, milestones, skills, embeddings, tags, auto-posts
+  * [x] GoalsController wired: rebuildProfile() + autoPost() fire-and-forget on goal create, milestone complete
+  * [x] AppModule updated — CommunityModule added; GoalsModule imports CommunityModule
+  * [x] Demo UI: seed button, match cards with tag overlap, accept/reject, connections, feed, match verification table
+  * [x] `tsc --noEmit` → 0 errors
+  * [x] **Runtime verification complete** (2026-02-27): all 14 checklist items passing
+    * Domain filter: uses `completed_goal_domains @> ARRAY[seekerDomain]` (not active_goal_domain) — mentors have completed goals, not active
+    * Rejected matches excluded from re-suggestion (`['suggested','pending','accepted','rejected']` exclusion)
+    * Expiry: `expireStaleSuggestions(seekerId)` returns just-expired Set; excluded from same-call upsert
+    * accept/reject endpoints return `{ message, status }` JSON (not void)
+    * Seed seekers: `free` tier by default; `test_seeker_design_founder` is `pro` (needs cross-domain)
+    * `test-community.mjs` idempotent — clears seeker matches at top of each run
+* [x] **Day 13: Cohorts & Circles** (2026-02-27)
+  * [x] Migration `20260226000016_cohorts_circles.sql`: cohorts, cohort_members, cohort_messages, circles, circle_members, circle_messages, notifications, cohort_join_requests + RLS + triggers
+  * [x] `update_cohort_member_count()` Postgres trigger — denormalized member_count, zero app-level counting
+  * [x] CohortService: create, join (open/request/invite modes), joinByInviteCode, leave (admin succession), approveRequest, rejectRequest, suggestForGoal (pure SQL), search (ilike), getMine, getById, getMembers, getPendingRequests, getMessages, postMessage
+  * [x] CohortController: 13 endpoints (POST /cohorts, GET /cohorts/suggestions, GET /cohorts/search, GET /cohorts/mine, GET /cohorts/:id, POST /cohorts/:id/join, POST /cohorts/join-by-code, POST /cohorts/:id/leave, GET /cohorts/:id/members, GET /cohorts/:id/messages, POST /cohorts/:id/messages, GET /cohorts/:id/requests, POST /cohorts/:id/requests/:id/approve|reject)
+  * [x] CircleService: createDmFromMatch (idempotent, match_id FK check), createGroup, addMember, getMyCircles (last message preview), getById, getMessages, sendMessage (notification debounce 5min)
+  * [x] CircleController: 5 endpoints (GET /circles, POST /circles, GET /circles/:id, GET /circles/:id/messages, POST /circles/:id/messages, POST /circles/:id/members)
+  * [x] NotificationService: create (fire-and-forget safe), listForUser, markRead, markAllRead, getUnreadCount
+  * [x] NotificationController: 4 endpoints (GET /notifications, GET /notifications/unread-count, PATCH /notifications/:id/read, POST /notifications/mark-all-read)
+  * [x] MatchingService.respondToRequest() updated: on accept → fire-and-forget CircleService.createDmFromMatch() + system intro message + dual notifications
+  * [x] GoalsController SSE stream updated: after `done` event emits `{type:'cohort_suggestions', cohorts:[...]}` using CohortService.suggestForGoal(domain)
+  * [x] SeedService extended: `seedCohorts()` creates 8 system cohorts with domain-matched members + seed messages; called from seedTestUsers()
+  * [x] CommunityModule updated: exports [MatchProfileBuilderService, FeedService, CohortService]; all 6 new services + 3 new controllers registered
+  * [x] Demo UI updated: Notifications panel (bell + unread badge), Cohorts panel (search, create, join, messages), Circles panel (list + DM thread + send)
   * [x] `tsc --noEmit` → 0 errors
 
 ## **🏗️ Architecture Matrix**
@@ -94,7 +128,25 @@
 | `src/reshuffling/reshuffling.module.ts` | ReshufflingModule — imports AuthModule, LlmModule, CalendarModule |
 | `src/reshuffling/stagnation.service.ts` | Rule-based stagnation analysis (<100ms): 3 triggers, 4 severity levels |
 | `src/reshuffling/constraint.service.ts` | collectHard (deadline, max consec days) + collectSoft (energy patterns, working hours) |
-| `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion + reshuffle + calendar |
+| `src/community/community.module.ts` | CommunityModule — exports MatchProfileBuilderService + FeedService + CohortService |
+| `src/community/match-profile-builder.service.ts` | Dual-embedding profile builder (expertise + needs) + TAG_EXTRACTION |
+| `src/community/matching.service.ts` | One-directional semantic matching: pgvector + skill_bonus + tag_bonus; wires CircleService on accept |
+| `src/community/feed.service.ts` | Sigmoid-blend community feed (knobs from feed_config table) + autoPost |
+| `src/community/seed.service.ts` | Seed 30 archetype test users + 8 cohorts with members + messages |
+| `src/community/cohort.service.ts` | Cohort CRUD, join modes, admin succession, suggestForGoal (pure SQL), search |
+| `src/community/cohort.controller.ts` | 13 cohort endpoints (create, join, leave, search, messages, requests) |
+| `src/community/circle.service.ts` | DM circles (auto from match), group circles, messaging, notification debounce |
+| `src/community/circle.controller.ts` | 5 circle endpoints (list, create, messages, members) |
+| `src/community/notification.service.ts` | Lightweight create/list/markRead/markAllRead/unreadCount |
+| `src/community/notification.controller.ts` | 4 notification endpoints |
+| `src/community/matching.controller.ts` | suggestions, accept, reject, respond, connections, requests endpoints |
+| `src/community/feed.controller.ts` | GET /feed + POST /posts |
+| `src/community/seed.controller.ts` | POST /admin/seed-test-users (no auth) |
+| `src/community/prompts/tag-extraction.prompt.ts` | TAG_EXTRACTION prompt (Tier 1, gpt-4o-mini) |
+| `src/community/interfaces/` | match-profile, match, feed, seed-archetypes, cohort, circle, notification interfaces |
+| `src/community/dto/create-cohort.dto.ts` | CreateCohortDto, JoinByCodeDto, PostMessageDto, JoinRequestDto |
+| `src/community/dto/create-circle.dto.ts` | CreateCircleDto, SendMessageDto, AddMemberDto |
+| `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion + reshuffle + calendar + community matching |
 | `public/1/index.html` | User flow monitor — 6-step guided demo (Step 6 = Reshuffle + Calendar diff UI) |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
 | `supabase/migrations/20260223000002_init_goals.sql` | goal_domain enum, user_goals, goal_phases, milestones |
@@ -129,7 +181,7 @@ RESEND_API_KEY=
 
 | Tier | Task Type | Model | Provider | UX Pattern |
 | :---- | :---- | :---- | :---- | :---- |
-| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL, MILESTONE_PRIORITY_RANK | gpt-4o-mini | OpenAI | Instant |
+| **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL, MILESTONE_PRIORITY_RANK, TAG_EXTRACTION | gpt-4o-mini | OpenAI | Instant |
 | **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT, DAILY_SCHEDULE | gpt-4o-mini | OpenAI | Standard |
 | **Tier 3** | GOAL_BREAKDOWN, PLAN_RESHUFFLE, GROWTH_SCORE_QUALITY | claude-sonnet-4-5 | Anthropic | **SSE stream** |
 | **Tier 4** | AGENTIC_EMAIL, AGENTIC_DOCUMENT, AGENTIC_RESEARCH | claude-sonnet-4-5 + tools | Anthropic | **202 → BullMQ** |
@@ -151,10 +203,11 @@ RESEND_API_KEY=
 * [x] pgvector, embedding vector(1536) on activity_level_cache, match_activities() HNSW (`20260223000012_activity_cache_embeddings.sql`)
 * [x] Reshuffle schema: ALTER user_goals + milestones + user_profiles (`20260225000013_reshuffle_schema.sql`)
 * [x] New tables: scheduled_blocks, weekly_outcomes, reshuffle_history, calendar_snapshots (`20260225000014_new_tables.sql`)
+* [x] Community matching: match_profiles, matches, posts, feed_config (`20260226000015_community_matching.sql`)
+* [x] Cohorts, circles, notifications, cohort_join_requests (`20260226000016_cohorts_circles.sql`)
 * [ ] tasks, task_handoffs
-* [ ] matches, cohorts, circles
 * [ ] agentic_tasks, agentic_permissions
-* [ ] daily_analytics, notifications
+* [ ] daily_analytics
 
 ## **🔌 API Routing Table**
 
@@ -185,6 +238,39 @@ RESEND_API_KEY=
 | POST | /api/v1/goals/:id/reshuffle/reject | JWT | Reject proposal — no changes |
 | POST | /api/v1/goals/:id/plan-week | JWT | Plan current week via DAILY_SCHEDULE LLM → save scheduled_blocks |
 | PATCH | /api/v1/scheduled-blocks/:id/complete | JWT | Mark block complete + energy pattern learning |
+| GET | /api/v1/matches/suggestions | JWT | Find top 2 mentorship matches (SQL filter → pgvector → skill bonus → tag bonus) |
+| POST | /api/v1/matches/:matchId/accept | JWT | Seeker accepts suggestion → status='pending' |
+| POST | /api/v1/matches/:matchId/reject | JWT | Seeker rejects suggestion → status='rejected' |
+| POST | /api/v1/matches/:matchId/respond | JWT | Matched user accepts/declines (body: { accept: boolean }) |
+| GET | /api/v1/matches/connections | JWT | List all accepted matches for user |
+| GET | /api/v1/matches/requests | JWT | List pending requests where user is matched_id |
+| GET | /api/v1/feed | JWT | Personalized feed (sigmoid-blend). Query: ?cursor=ISO8601&limit=20 |
+| POST | /api/v1/posts | JWT | Create a feed post |
+| POST | /api/v1/admin/seed-test-users | None | Seed 30 archetype test users + embeddings + tags + 8 cohorts |
+| POST | /api/v1/cohorts | JWT | Create a cohort |
+| GET | /api/v1/cohorts/suggestions?domain= | JWT | Suggest 3 cohorts matching a domain |
+| GET | /api/v1/cohorts/search?q= | JWT | Search public cohorts |
+| GET | /api/v1/cohorts/mine | JWT | List user's cohorts |
+| GET | /api/v1/cohorts/:id | JWT | Get cohort details |
+| POST | /api/v1/cohorts/:id/join | JWT | Join or request to join a cohort |
+| POST | /api/v1/cohorts/join-by-code | JWT | Join via invite code |
+| POST | /api/v1/cohorts/:id/leave | JWT | Leave a cohort |
+| GET | /api/v1/cohorts/:id/members | JWT | List active members |
+| GET | /api/v1/cohorts/:id/messages | JWT | Cohort message feed (cursor-based) |
+| POST | /api/v1/cohorts/:id/messages | JWT | Post a message to cohort |
+| GET | /api/v1/cohorts/:id/requests | JWT | Pending join requests (admin/mod only) |
+| POST | /api/v1/cohorts/:id/requests/:id/approve | JWT | Approve join request |
+| POST | /api/v1/cohorts/:id/requests/:id/reject | JWT | Reject join request |
+| GET | /api/v1/circles | JWT | List user's circles with last message preview |
+| POST | /api/v1/circles | JWT | Create a group circle |
+| GET | /api/v1/circles/:id | JWT | Get circle (must be member) |
+| GET | /api/v1/circles/:id/messages | JWT | Circle messages (cursor-based) |
+| POST | /api/v1/circles/:id/messages | JWT | Send message to circle |
+| POST | /api/v1/circles/:id/members | JWT | Add member to group circle |
+| GET | /api/v1/notifications | JWT | List notifications (with ?unread_only=true) |
+| GET | /api/v1/notifications/unread-count | JWT | Unread count for badge |
+| PATCH | /api/v1/notifications/:id/read | JWT | Mark single notification read |
+| POST | /api/v1/notifications/mark-all-read | JWT | Mark all notifications read |
 
 ## **📋 TODO: Tiered Context Injection System**
 

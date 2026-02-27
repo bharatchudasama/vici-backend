@@ -16,6 +16,7 @@ export enum LlmTaskType {
   NUDGE_TEXT = 'NUDGE_TEXT', // short motivational nudge
   SKILL_LEVEL_EVAL = 'SKILL_LEVEL_EVAL', // evaluate milestone → integer skill jump (1-10)
   MILESTONE_PRIORITY_RANK = 'MILESTONE_PRIORITY_RANK', // rank milestones by domain-specific importance
+  TAG_EXTRACTION = 'TAG_EXTRACTION',                   // extract structured entity tags from profile/goal text
 
   // ── Tier 2: Standard interactions (OpenAI gpt-4o-mini) ───────────────────
   CHAT_RESPONSE = 'CHAT_RESPONSE', // conversational reply

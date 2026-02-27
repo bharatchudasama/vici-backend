@@ -57,13 +57,27 @@
 
 * Objective: Matching Algorithm + Agentic Email/Doc Generation*
 
-* [ ] **Day 11-12: Community Matching (Ref: Constitution Sec 4.2)**  
-  * [ ] DB Migration: matches.  
-  * [ ] Implement matching algorithm via SQL (Domain match + stage difference).  
-  * [ ] Implement /api/v1/matches endpoints.  
-* [ ] **Day 13: Cohorts & Circles (Ref: Constitution Sec 4.3 - 4.4)**  
-  * [ ] DB Migrations: cohorts, cohort_members, circles, circle_members, circle_messages.  
-  * [ ] Implement Cohort and Circle CRUD.  
+* [x] **Day 11-12: Community Matching + Runtime Verification (Ref: Constitution Sec 4.2)**
+  * [x] DB Migration: match_profiles, matches, posts, feed_config + share_activity column.
+  * [x] Semantic two-layer matching: SQL pre-filter + pgvector HNSW + skill_bonus + tag_bonus.
+  * [x] MatchProfileBuilderService: dual embeddings (expertise + needs) + TAG_EXTRACTION (Tier 1).
+  * [x] MatchingService: one-directional seeker→mentor; expiry; 3-component scoring.
+  * [x] FeedService: continuous sigmoid-blend; all knobs from feed_config table.
+  * [x] SeedService: 30 archetype users (20 mentor + 10 seeker) with goals, skills, embeddings, auto-posts.
+  * [x] API: GET /matches/suggestions, POST accept/reject/respond, GET connections/requests, GET /feed, POST /posts, POST /admin/seed-test-users.
+  * [x] GoalsController: fire-and-forget rebuildProfile + autoPost on goal create + milestone complete.
+  * [x] Demo UI updated: seed button, match cards with tag overlap, accept/reject, feed, match verification table.
+  * [x] tsc --noEmit → 0 errors.
+* [x] **Day 13: Cohorts & Circles (Ref: Constitution Sec 4.3 - 4.4)**
+  * [x] DB Migration `20260226000016_cohorts_circles.sql`: cohorts, cohort_members, cohort_messages, circles, circle_members, circle_messages, notifications, cohort_join_requests + RLS + member_count trigger.
+  * [x] CohortService + CohortController: 13 endpoints — create, join (open/request/invite), joinByInviteCode, leave (admin succession), suggestForGoal (pure SQL), search, messages, pending requests, approve/reject.
+  * [x] CircleService + CircleController: createDmFromMatch (idempotent), createGroup, addMember, getMyCircles, messages + notification debounce.
+  * [x] NotificationService + NotificationController: create, list, markRead, markAllRead, unreadCount.
+  * [x] MatchingService.respondToRequest() wired → CircleService.createDmFromMatch() on accept.
+  * [x] GoalsController SSE emits cohort_suggestions after done event.
+  * [x] SeedService extended: seeds 8 cohorts with members + messages.
+  * [x] Demo UI updated: Notifications panel, Cohorts panel (search/create/join/messages), Circles panel.
+  * [x] tsc --noEmit → 0 errors.
 * [ ] **Day 14-15: Agentic Execution (Ref: Constitution Sec 5)**  
   * [ ] DB Migrations: agentic_tasks, agentic_permissions.  
   * [ ] Integrate Resend SDK for Agentic Email capabilities.  

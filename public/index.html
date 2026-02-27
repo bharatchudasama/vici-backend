@@ -27,6 +27,25 @@
     button.primary{background:#7c3aed;color:#fff}
     button.secondary{background:#1e293b;color:#94a3b8}
     button.danger{background:#7f1d1d;color:#fca5a5}
+    /* Community Matching styles */
+    .community-panel{grid-column:1/-1;background:#111827;border:1px solid #1e293b;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px}
+    .community-panel h2{font-size:0.8rem;font-weight:700;color:#06b6d4;text-transform:uppercase;letter-spacing:.06em;padding-bottom:8px;border-bottom:1px solid #1e293b}
+    .match-cards{display:flex;flex-wrap:wrap;gap:14px}
+    .match-card{flex:1;min-width:260px;max-width:420px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:6px}
+    .match-header{display:flex;align-items:center;justify-content:space-between}
+    .match-bio{font-size:.78rem;color:#94a3b8}
+    .match-scores{font-size:.72rem;color:#64748b;display:flex;gap:10px;flex-wrap:wrap}
+    .match-reason{font-size:.75rem;color:#38bdf8;font-style:italic}
+    .score-badge{background:#1e293b;color:#a78bfa;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:4px}
+    .tag{display:inline-block;font-size:.68rem;background:#1e293b;color:#94a3b8;padding:1px 6px;border-radius:3px;margin:1px}
+    .tag-overlap{background:#1e3a5f;color:#38bdf8}
+    .feed-items{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+    .feed-item{background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:10px}
+    .feed-meta{font-size:.7rem;color:#64748b;margin-bottom:4px}
+    .community-log{font-family:'Courier New',monospace;font-size:.75rem;color:#4ade80;white-space:pre-wrap;word-break:break-all;min-height:60px;max-height:200px;overflow-y:auto;background:#0a0a0f;border:1px solid #1e293b;border-radius:6px;padding:10px}
+    .verify-table{width:100%;border-collapse:collapse;font-size:.75rem}
+    .verify-table th{text-align:left;color:#64748b;padding:6px 8px;border-bottom:1px solid #1e293b}
+    .verify-table td{padding:5px 8px;border-bottom:1px solid #0f172a;color:#cbd5e1;vertical-align:top}
     .result-panel{grid-column:1/-1;background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:20px}
     .result-panel h2{font-size:0.8rem;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:12px}
     #result{font-family:'Courier New',monospace;font-size:0.78rem;color:#4ade80;white-space:pre-wrap;word-break:break-all;min-height:120px;max-height:420px;overflow-y:auto}
@@ -203,6 +222,149 @@
     </p>
   </section>
 
+  <!-- ── Community Matching ─────────────────────────────────────── -->
+  <div class="community-panel">
+    <h2>🤝 Community Matching (Day 11-12)</h2>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="primary" style="width:auto;padding:7px 14px" onclick="seedTestUsers()">🌱 Seed 30 Test Users</button>
+      <button class="primary" style="width:auto;padding:7px 14px" onclick="findMatches()">🔍 Find My Matches</button>
+      <button class="secondary" style="width:auto;padding:7px 14px" onclick="loadConnections()">🔗 My Connections</button>
+      <button class="secondary" style="width:auto;padding:7px 14px" onclick="loadPendingRequests()">📬 Pending Requests</button>
+      <button class="secondary" style="width:auto;padding:7px 14px" onclick="loadFeed()">📰 Load Feed</button>
+      <button class="secondary" style="width:auto;padding:7px 14px" onclick="runMatchVerification()">✅ Match Verification Table</button>
+    </div>
+
+    <!-- Match Cards -->
+    <div id="match-cards" class="match-cards"></div>
+
+    <!-- Feed -->
+    <div id="feed-items" class="feed-items" style="display:none"></div>
+
+    <!-- Match Verification Table -->
+    <table class="verify-table" id="verify-table" style="display:none">
+      <thead>
+        <tr>
+          <th>Seeker</th>
+          <th>Expected Match Type</th>
+          <th>Actual Match</th>
+          <th>Score</th>
+          <th>Tag Overlap</th>
+        </tr>
+      </thead>
+      <tbody id="verify-table-body"></tbody>
+    </table>
+
+    <!-- Community Log -->
+    <div id="community-log" class="community-log">Community log...</div>
+  </div>
+
+  <!-- ── Feed section (separate for scrollable view) ─────────────── -->
+  <div class="community-panel" id="feed-panel" style="display:none">
+    <h2>📰 Community Feed</h2>
+    <div id="feed-items-main" class="feed-items"></div>
+  </div>
+
+  <!-- ── Day 13: Notifications ────────────────────────────────────── -->
+  <div class="community-panel">
+    <h2 style="color:#f59e0b">🔔 Notifications <span id="notif-badge" style="display:none;background:#f59e0b;color:#000;font-size:.7rem;padding:2px 7px;border-radius:10px;margin-left:6px"></span></h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <label style="font-size:.78rem;color:#94a3b8;display:flex;align-items:center;gap:4px">
+        <input type="checkbox" id="notif-unread-only" /> Unread only
+      </label>
+      <button class="primary" style="width:auto" onclick="loadNotifications()">Load Notifications</button>
+      <button class="secondary" style="width:auto" onclick="markAllRead()">Mark All Read</button>
+    </div>
+    <div id="notifications-list" class="match-cards"></div>
+  </div>
+
+  <!-- ── Day 13: Cohorts ───────────────────────────────────────────── -->
+  <div class="community-panel">
+    <h2 style="color:#a78bfa">🏘️ Cohorts</h2>
+
+    <!-- Search -->
+    <div>
+      <label>Search public cohorts</label>
+      <div style="display:flex;gap:8px">
+        <input id="cohort-search-q" placeholder="jee, ml research, marathon..." style="margin:0;flex:1" />
+        <button class="primary" style="width:auto;white-space:nowrap" onclick="searchCohorts()">Search</button>
+      </div>
+      <div id="cohort-search-results" class="match-cards" style="margin-top:10px"></div>
+    </div>
+
+    <!-- Create -->
+    <details>
+      <summary style="cursor:pointer;font-size:.78rem;color:#7c3aed;font-weight:700">+ Create a Cohort</summary>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
+        <label>Name</label>
+        <input id="cohort-name" placeholder="JEE 2026 Study Group" />
+        <label>Purpose</label>
+        <input id="cohort-purpose" placeholder="Short description..." />
+        <label>Domain</label>
+        <input id="cohort-domain" placeholder="EXAM_PREP" />
+        <label>Join Mode</label>
+        <select id="cohort-mode">
+          <option value="open">open</option>
+          <option value="request">request</option>
+          <option value="invite">invite</option>
+        </select>
+        <button class="primary" onclick="createCohort()">POST /api/v1/cohorts</button>
+      </div>
+    </details>
+
+    <!-- Join by invite code -->
+    <div style="display:flex;gap:8px">
+      <input id="invite-code" placeholder="Invite code..." style="margin:0;flex:1" />
+      <button class="secondary" style="width:auto" onclick="joinByCode()">Join by Code</button>
+    </div>
+
+    <!-- My Cohorts -->
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <label>My Cohorts</label>
+        <button class="secondary" style="width:auto;padding:4px 10px;font-size:.72rem" onclick="loadMyCohorts()">Refresh</button>
+      </div>
+      <div id="my-cohorts-list" class="match-cards"></div>
+    </div>
+
+    <!-- Cohort Messages -->
+    <div>
+      <label>Cohort Messages <small style="color:#64748b">(click a cohort above to load)</small></label>
+      <input id="cohort-msg-target" placeholder="Cohort ID (auto-filled)" style="font-size:.72rem" readonly />
+      <div id="cohort-messages" class="feed-items" style="max-height:200px"></div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <input id="cohort-msg-input" placeholder="Type a message..." style="margin:0;flex:1" />
+        <button class="primary" style="width:auto" onclick="postCohortMessage()">Send</button>
+      </div>
+    </div>
+
+    <div id="cohorts-log" class="community-log">Cohort log...</div>
+  </div>
+
+  <!-- ── Day 13: Circles ───────────────────────────────────────────── -->
+  <div class="community-panel">
+    <h2 style="color:#34d399">💬 Circles (DMs & Groups)</h2>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="primary" style="width:auto" onclick="loadMyCircles()">Load My Circles</button>
+    </div>
+
+    <div id="my-circles-list" class="match-cards"></div>
+
+    <!-- Circle messages -->
+    <div>
+      <label>Circle Messages <small style="color:#64748b">(click a circle above to open)</small></label>
+      <input id="circle-msg-target" placeholder="Circle ID (auto-filled)" style="font-size:.72rem" readonly />
+      <div id="circle-messages" class="feed-items" style="max-height:220px"></div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <input id="circle-msg-input" placeholder="Type a message..." style="margin:0;flex:1" />
+        <button class="primary" style="width:auto" onclick="sendCircleMessage()">Send</button>
+      </div>
+    </div>
+
+    <div id="circles-log" class="community-log">Circles log... (Circles are auto-created when a match is accepted)</div>
+  </div>
+
   <!-- ── Response Console ────────────────────────────────────────── -->
   <div class="result-panel">
     <h2>API Response Console</h2>
@@ -211,7 +373,7 @@
 
 </main>
 
-<footer>VICI v0 · Sprint 3 Day 10 · Reshuffling Engine — Flutter frontend pending</footer>
+<footer>VICI v0 · Sprint 3 Day 13 · Cohorts + Circles + Notifications — Flutter frontend pending</footer>
 
 <script>
   const BASE = '/api/v1';
@@ -610,6 +772,352 @@
     document.getElementById('goal-date').value = d.toISOString().slice(0, 10);
     setTimeout(checkHealth, 300);
   });
+
+  // ── Community Matching ───────────────────────────────────────────────────
+  async function seedTestUsers() {
+    logCommunity('Seeding 30 archetype test users... (this may take 1-2 minutes)');
+    try {
+      const r = await fetch(`${BASE}/admin/seed-test-users`, { method: 'POST', headers: headers() });
+      const data = await r.json();
+      logCommunity(`Seed result: created=${data.created}, skipped=${data.skipped}, errors=${data.errors?.length ?? 0}`);
+      if (data.errors?.length) logCommunity('Errors:\n' + data.errors.join('\n'));
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function findMatches() {
+    logCommunity('Finding matches...');
+    try {
+      const r = await fetch(`${BASE}/matches/suggestions`, { headers: headers() });
+      const data = await r.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        logCommunity('No matches found. Make sure you have an active goal and run Seed first.');
+        return;
+      }
+      renderMatchCards(data);
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  function renderMatchCards(matches) {
+    const container = document.getElementById('match-cards');
+    container.innerHTML = '';
+    for (const m of matches) {
+      const u = m.matched_user;
+      const overlapHtml = (m.overlapping_tags ?? []).map(t =>
+        `<span class="tag tag-overlap">${t}</span>`
+      ).join('');
+      const expHtml = (u.experience_tags ?? []).map(t =>
+        `<span class="tag">${t}</span>`
+      ).join('');
+      const card = document.createElement('div');
+      card.className = 'match-card';
+      card.innerHTML = `
+        <div class="match-header">
+          <strong>${escHtml(u.display_name)}</strong>
+          <span class="score-badge">⭐ ${m.final_score.toFixed(3)}</span>
+        </div>
+        <div class="match-bio">${escHtml(u.bio)}</div>
+        <div class="match-scores">
+          <span>Similarity: <b>${m.similarity_score.toFixed(3)}</b></span>
+          <span>Skill bonus: <b>+${m.skill_bonus.toFixed(3)}</b></span>
+          <span>Tag bonus: <b>+${m.tag_bonus.toFixed(3)}</b></span>
+        </div>
+        ${overlapHtml ? `<div><span style="font-size:.72rem;color:#64748b">Overlapping tags: </span>${overlapHtml}</div>` : ''}
+        <div><span style="font-size:.72rem;color:#64748b">Experience: </span>${expHtml}</div>
+        <div class="match-reason">${escHtml(m.match_reason)}</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="primary" style="width:auto;padding:6px 14px" onclick="acceptMatch('${m.match_id}')">Accept</button>
+          <button class="danger" style="width:auto;padding:6px 14px" onclick="rejectMatch('${m.match_id}')">Reject</button>
+        </div>
+        <div style="font-size:.7rem;color:#475569;margin-top:4px">match_id: ${m.match_id}</div>
+      `;
+      container.appendChild(card);
+    }
+  }
+
+  async function acceptMatch(matchId) {
+    try {
+      const r = await fetch(`${BASE}/matches/${matchId}/accept`, { method: 'POST', headers: headers() });
+      logCommunity(`Accept match ${matchId}: ${r.status}`);
+      findMatches();
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function rejectMatch(matchId) {
+    try {
+      const r = await fetch(`${BASE}/matches/${matchId}/reject`, { method: 'POST', headers: headers() });
+      logCommunity(`Reject match ${matchId}: ${r.status}`);
+      findMatches();
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function loadConnections() {
+    try {
+      const r = await fetch(`${BASE}/matches/connections`, { headers: headers() });
+      const data = await r.json();
+      logCommunity('Connections:\n' + JSON.stringify(data, null, 2));
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function loadPendingRequests() {
+    try {
+      const r = await fetch(`${BASE}/matches/requests`, { headers: headers() });
+      const data = await r.json();
+      logCommunity('Pending requests:\n' + JSON.stringify(data, null, 2));
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function loadFeed() {
+    logCommunity('Loading feed...');
+    try {
+      const r = await fetch(`${BASE}/feed?limit=15`, { headers: headers() });
+      const items = await r.json();
+      if (!Array.isArray(items) || items.length === 0) {
+        logCommunity('Feed is empty. Seed test users first, then this user needs an active goal for domain-weighted feed.');
+        return;
+      }
+      const container = document.getElementById('feed-items');
+      container.style.display = 'flex';
+      container.innerHTML = '';
+      for (const item of items) {
+        const div = document.createElement('div');
+        div.className = 'feed-item';
+        div.innerHTML = `
+          <div class="feed-meta">${escHtml(item.author?.display_name ?? 'Unknown')} · <b>${item.post_type}</b> · ${new Date(item.created_at).toLocaleDateString()} · domain=${item.domain ?? 'none'} · score=${item.score?.toFixed(3) ?? '?'}</div>
+          <div style="font-size:.82rem">${escHtml(item.content)}</div>
+        `;
+        container.appendChild(div);
+      }
+      logCommunity(`Feed loaded: ${items.length} posts. Top score=${items[0]?.score?.toFixed(3)}`);
+    } catch (e) { logCommunity(`Error: ${e.message}`); }
+  }
+
+  async function runMatchVerification() {
+    const table = document.getElementById('verify-table-body');
+    table.innerHTML = '<tr><td colspan="5">Running verification...</td></tr>';
+
+    // Find seeker archetypes and test their matches
+    const seekerTests = [
+      { name: 'PhD Caltech seeker',     email: 'test_seeker_phd_caltech@vici.test',   expectedDomain: 'ACADEMIA',         expectedTag: 'cs_phd' },
+      { name: 'JEE 2026 seeker',        email: 'test_seeker_jee_2026@vici.test',       expectedDomain: 'EXAM_PREP',        expectedTag: 'jee_advanced' },
+      { name: 'Design founder seeker',  email: 'test_seeker_design_founder@vici.test', expectedDomain: 'ENTREPRENEURSHIP', expectedTag: 'figma' },
+      { name: 'Half marathon seeker',   email: 'test_seeker_half_marathon@vici.test',  expectedDomain: 'FITNESS',          expectedTag: 'half_marathon' },
+      { name: 'Google interview seeker',email: 'test_seeker_google@vici.test',         expectedDomain: 'CAREER',           expectedTag: 'google' },
+    ];
+
+    table.innerHTML = '';
+    for (const test of seekerTests) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escHtml(test.name)}</td>
+        <td>${escHtml(test.expectedDomain)} · tag: ${escHtml(test.expectedTag)}</td>
+        <td colspan="3" style="color:#64748b">Login as seeker to test →<br><small>${test.email}</small></td>
+      `;
+      table.appendChild(tr);
+    }
+    document.getElementById('verify-table').style.display = 'table';
+    logCommunity('Match verification table updated.\nTo test: log in as a seeker archetype (password: TestSeed123!) and click Find My Matches.\nVerify that the matched user\'s domain and tags align with the expected column.');
+  }
+
+  function logCommunity(msg) {
+    const el = document.getElementById('community-log');
+    el.textContent = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
+  }
+
+  function escHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Day 13: Cohorts & Circles ─────────────────────────────────────────────
+
+  async function searchCohorts() {
+    const q = document.getElementById('cohort-search-q').value.trim();
+    if (!q) { logCohorts('Enter a search query first.'); return; }
+    const data = await api(`/api/v1/cohorts/search?q=${encodeURIComponent(q)}`);
+    renderCohortList('cohort-search-results', data, 'search');
+    logCohorts(`Search "${q}" → ${data.length} results`);
+  }
+
+  async function loadMyCohorts() {
+    const data = await api('/api/v1/cohorts/mine');
+    renderCohortList('my-cohorts-list', data, 'mine');
+    logCohorts(`My cohorts: ${data.length}`);
+  }
+
+  async function createCohort() {
+    const name    = document.getElementById('cohort-name').value.trim();
+    const purpose = document.getElementById('cohort-purpose').value.trim();
+    const domain  = document.getElementById('cohort-domain').value.trim();
+    const mode    = document.getElementById('cohort-mode').value;
+    if (!name) { logCohorts('Name is required.'); return; }
+    const data = await api('/api/v1/cohorts', 'POST', { name, purpose: purpose||undefined, domain: domain||undefined, join_mode: mode });
+    logCohorts('Cohort created:\n' + JSON.stringify(data, null, 2));
+    loadMyCohorts();
+  }
+
+  async function joinCohort(cohortId, mode) {
+    if (mode === 'invite') { logCohorts('Invite-only cohort — use invite code instead.'); return; }
+    const data = await api(`/api/v1/cohorts/${cohortId}/join`, 'POST', {});
+    logCohorts(`Joined cohort ${cohortId}: ${JSON.stringify(data)}`);
+    loadMyCohorts();
+  }
+
+  async function joinByCode() {
+    const code = document.getElementById('invite-code').value.trim();
+    if (!code) { logCohorts('Enter invite code.'); return; }
+    const data = await api('/api/v1/cohorts/join-by-code', 'POST', { invite_code: code });
+    logCohorts('Joined by code:\n' + JSON.stringify(data, null, 2));
+    loadMyCohorts();
+  }
+
+  async function loadCohortMessages(cohortId) {
+    const data = await api(`/api/v1/cohorts/${cohortId}/messages?limit=20`);
+    const el = document.getElementById('cohort-messages');
+    el.innerHTML = '';
+    const msgs = [...data].reverse(); // display oldest first
+    for (const m of msgs) {
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      div.innerHTML = `<div class="feed-meta">${m.is_system ? '🤖 System' : escHtml(m.user_id?.slice(0,8)+'...')} · ${new Date(m.created_at).toLocaleTimeString()}</div><div>${escHtml(m.content)}</div>`;
+      el.appendChild(div);
+    }
+    document.getElementById('cohort-msg-target').value = cohortId;
+    logCohorts(`Loaded ${data.length} messages for cohort ${cohortId.slice(0,8)}...`);
+  }
+
+  async function postCohortMessage() {
+    const cohortId = document.getElementById('cohort-msg-target').value;
+    const content  = document.getElementById('cohort-msg-input').value.trim();
+    if (!cohortId || !content) { logCohorts('Select a cohort and enter a message.'); return; }
+    await api(`/api/v1/cohorts/${cohortId}/messages`, 'POST', { content });
+    document.getElementById('cohort-msg-input').value = '';
+    loadCohortMessages(cohortId);
+  }
+
+  function renderCohortList(containerId, cohorts, context) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = '';
+    if (!cohorts.length) { el.innerHTML = '<div style="color:#64748b;font-size:.8rem">No cohorts found.</div>'; return; }
+    for (const c of cohorts) {
+      const div = document.createElement('div');
+      div.className = 'match-card';
+      div.style.cssText = 'cursor:pointer';
+      div.innerHTML = `
+        <div class="match-header">
+          <strong style="font-size:.85rem;color:#e2e8f0">${escHtml(c.name)}</strong>
+          <span class="score-badge">${c.member_count} members</span>
+        </div>
+        <div class="match-bio">${escHtml(c.purpose||'')}</div>
+        <div class="match-scores">
+          <span class="tag">${escHtml(c.domain||'—')}</span>
+          <span class="tag">${c.join_mode}</span>
+        </div>
+        ${context === 'search' ? `<button class="secondary" style="margin-top:6px" onclick="joinCohort('${c.cohort_id}','${c.join_mode}')">Join</button>` : ''}
+        <button class="secondary" style="margin-top:2px" onclick="loadCohortMessages('${c.cohort_id}')">View Messages</button>
+      `;
+      el.appendChild(div);
+    }
+  }
+
+  // Circles
+  async function loadMyCircles() {
+    const data = await api('/api/v1/circles');
+    const el = document.getElementById('my-circles-list');
+    el.innerHTML = '';
+    for (const c of data) {
+      const div = document.createElement('div');
+      div.className = 'match-card';
+      div.style.cssText = 'cursor:pointer';
+      const title = c.is_dm ? (c.display_name || 'DM') : (c.name || 'Group');
+      div.innerHTML = `
+        <div class="match-header">
+          <strong style="font-size:.85rem">${escHtml(title)}</strong>
+          <span class="tag">${c.is_dm ? '💬 DM' : '👥 Group'}</span>
+        </div>
+        <div class="match-bio" style="font-size:.75rem;color:#64748b">${escHtml(c.last_message||'No messages yet')}</div>
+        <button class="secondary" style="margin-top:6px" onclick="loadCircleMessages('${c.circle_id}')">Open</button>
+      `;
+      el.appendChild(div);
+    }
+    logCircles(`My circles: ${data.length}`);
+  }
+
+  async function loadCircleMessages(circleId) {
+    const data = await api(`/api/v1/circles/${circleId}/messages?limit=20`);
+    const el = document.getElementById('circle-messages');
+    el.innerHTML = '';
+    const msgs = [...data].reverse();
+    for (const m of msgs) {
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      const who = m.is_system ? '🤖 System' : (m.user_id ? escHtml(m.user_id.slice(0,8)+'...') : 'Unknown');
+      div.innerHTML = `<div class="feed-meta">${who} · ${new Date(m.created_at).toLocaleTimeString()}</div><div>${escHtml(m.content)}</div>`;
+      el.appendChild(div);
+    }
+    document.getElementById('circle-msg-target').value = circleId;
+    logCircles(`Messages loaded for circle ${circleId.slice(0,8)}...`);
+  }
+
+  async function sendCircleMessage() {
+    const circleId = document.getElementById('circle-msg-target').value;
+    const content  = document.getElementById('circle-msg-input').value.trim();
+    if (!circleId || !content) { logCircles('Open a circle and enter a message.'); return; }
+    await api(`/api/v1/circles/${circleId}/messages`, 'POST', { content });
+    document.getElementById('circle-msg-input').value = '';
+    loadCircleMessages(circleId);
+  }
+
+  // Notifications
+  async function loadNotifications() {
+    const unreadOnly = document.getElementById('notif-unread-only').checked;
+    const data = await api(`/api/v1/notifications?unread_only=${unreadOnly}&limit=20`);
+    const el = document.getElementById('notifications-list');
+    el.innerHTML = '';
+    if (!data.length) { el.innerHTML = '<div style="color:#64748b;font-size:.8rem">No notifications.</div>'; return; }
+    for (const n of data) {
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      div.style.opacity = n.read ? '0.5' : '1';
+      div.innerHTML = `
+        <div class="match-header">
+          <strong style="font-size:.82rem">${escHtml(n.title)}</strong>
+          ${!n.read ? '<span class="score-badge" style="background:#1e3a5f;color:#38bdf8">UNREAD</span>' : ''}
+        </div>
+        <div class="match-bio">${escHtml(n.body||'')}</div>
+        <div class="feed-meta">${escHtml(n.type)} · ${new Date(n.created_at).toLocaleDateString()}</div>
+        ${!n.read ? `<button class="secondary" style="margin-top:4px;padding:4px 8px" onclick="markRead('${n.notification_id}')">Mark read</button>` : ''}
+      `;
+      el.appendChild(div);
+    }
+    updateUnreadBadge();
+  }
+
+  async function updateUnreadBadge() {
+    const { count } = await api('/api/v1/notifications/unread-count');
+    const badge = document.getElementById('notif-badge');
+    badge.textContent = count > 0 ? count : '';
+    badge.style.display = count > 0 ? 'inline-block' : 'none';
+  }
+
+  async function markRead(id) {
+    await fetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    loadNotifications();
+  }
+
+  async function markAllRead() {
+    await api('/api/v1/notifications/mark-all-read', 'POST', {});
+    loadNotifications();
+  }
+
+  function logCohorts(msg) {
+    const el = document.getElementById('cohorts-log');
+    if (el) el.textContent = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
+  }
+  function logCircles(msg) {
+    const el = document.getElementById('circles-log');
+    if (el) el.textContent = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
+  }
 </script>
 </body>
 </html>

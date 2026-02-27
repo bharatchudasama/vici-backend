@@ -32,10 +32,23 @@ export class AuthService {
       });
 
     if (authError) {
-      if (authError.message.includes('already registered')) {
+      const msg = authError.message.toLowerCase();
+      // Supabase GoTrue returns various messages for duplicate users across versions:
+      // "User already registered", "Email address already registered", "User already exists"
+      if (
+        msg.includes('already registered') ||
+        msg.includes('already exists') ||
+        msg.includes('email address not authorized') ||
+        (authError as unknown as { status?: number }).status === 422
+      ) {
         throw new ConflictException('An account with this email already exists');
       }
       this.logger.error(`Auth createUser failed: ${authError.message}`);
+      throw new InternalServerErrorException('Failed to create account');
+    }
+
+    // Guard against Supabase returning an existing user without an error (edge case in some versions)
+    if (!authData?.user) {
       throw new InternalServerErrorException('Failed to create account');
     }
 
@@ -51,7 +64,15 @@ export class AuthService {
       });
 
     if (dbError) {
-      // Rollback: delete the auth user to avoid orphaned auth records
+      // Check if the error is a duplicate — if so, the auth user already existed; do NOT delete them
+      const isEmailDuplicate =
+        dbError.code === '23505' ||                          // PostgreSQL unique violation
+        dbError.message.toLowerCase().includes('duplicate') ||
+        dbError.message.toLowerCase().includes('unique');
+      if (isEmailDuplicate) {
+        throw new ConflictException('An account with this email already exists');
+      }
+      // Only rollback (delete) if this was a genuinely new auth user
       await this.supabase.admin.auth.admin.deleteUser(authUser.id);
       this.logger.error(`Users table insert failed: ${dbError.message}`);
       throw new InternalServerErrorException('Failed to create user profile');

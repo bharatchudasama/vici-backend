@@ -18,9 +18,13 @@ import { GoalsService } from './goals.service.js';
 import { CreateGoalDto } from './dto/create-goal.dto.js';
 import { UpdateGoalDto } from './dto/update-goal.dto.js';
 import { SkillTrackerService } from '../personalization/skill-tracker.service.js';
+import { MatchProfileBuilderService } from '../community/match-profile-builder.service.js';
+import { FeedService } from '../community/feed.service.js';
+import { CohortService } from '../community/cohort.service.js';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
+import { SupabaseService } from '../supabase/supabase.service.js';
 
 @Controller('goals')
 @UseGuards(SupabaseAuthGuard)
@@ -30,6 +34,10 @@ export class GoalsController {
   constructor(
     private readonly goalsService: GoalsService,
     private readonly skillTracker: SkillTrackerService,
+    private readonly matchProfileBuilder: MatchProfileBuilderService,
+    private readonly feedService: FeedService,
+    private readonly cohortService: CohortService,
+    private readonly supabase: SupabaseService,
   ) {}
 
   /**
@@ -62,16 +70,77 @@ export class GoalsController {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
+    let createdGoal: { id: string; title: string; domain: string } | null = null;
+    let breakdown_done = false;
+
     try {
       for await (const event of this.goalsService.createAndStream(user, dto)) {
         send(event);
+        if (event['type'] === 'goal_created' && event['goal']) {
+          createdGoal = event['goal'] as { id: string; title: string; domain: string };
+        }
+        if (event['type'] === 'done') breakdown_done = true;
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       send({ type: 'error', message });
     }
 
+    // After breakdown: suggest cohorts matching the goal's domain (pure SQL, fast)
+    if (createdGoal?.domain) {
+      try {
+        const suggestedCohorts = await this.cohortService.suggestForGoal(createdGoal.domain);
+        if (suggestedCohorts.length > 0) {
+          send({ type: 'cohort_suggestions', cohorts: suggestedCohorts });
+        }
+      } catch (err) {
+        this.logger.warn(`cohort suggestions failed: ${String(err)}`);
+      }
+    }
+
     res.end();
+
+    // Fire-and-forget after stream closes: rebuild match profile + auto-post
+    if (createdGoal && breakdown_done) {
+      const goal = createdGoal;
+      setImmediate(() => {
+        void this.matchProfileBuilder.rebuildProfile(user.id).catch((err: unknown) => {
+          this.logger.error(`rebuildProfile after goal create failed: ${String(err)}`);
+        });
+      });
+
+      // Auto-post if share_activity is true (check flag)
+      setImmediate(() => {
+        void (async () => {
+          try {
+            const { data: goalRow } = await this.supabase.admin
+              .from('user_goals')
+              .select('share_activity')
+              .eq('id', goal.id)
+              .maybeSingle();
+            if ((goalRow as { share_activity?: boolean } | null)?.share_activity !== false) {
+              const { data: profile } = await this.supabase.admin
+                .from('public_profiles')
+                .select('profile_document')
+                .eq('user_id', user.id)
+                .maybeSingle();
+              const doc = (profile as { profile_document?: Record<string, unknown> } | null)?.profile_document ?? {};
+              const displayName = (doc['display_name'] as string) ?? user.name ?? 'Someone';
+              await this.feedService.autoPost(
+                user.id,
+                displayName,
+                'goal_announcement',
+                `🎯 ${displayName} started working on "${goal.title}"`,
+                goal.domain,
+                goal.id,
+              );
+            }
+          } catch (err) {
+            this.logger.error(`Auto-post after goal create failed: ${String(err)}`);
+          }
+        })();
+      });
+    }
   }
 
   /** GET /api/v1/goals */
@@ -182,6 +251,46 @@ export class GoalsController {
       .catch((err: unknown) => {
         this.logger.error(`Skill tracking failed for milestone "${milestone.title}": ${String(err)}`);
       });
+
+    // Fire-and-forget: rebuild match profile (expertise_embedding updated)
+    setImmediate(() => {
+      void this.matchProfileBuilder.rebuildProfile(user.id).catch((err: unknown) => {
+        this.logger.error(`rebuildProfile after milestone complete failed: ${String(err)}`);
+      });
+    });
+
+    // Fire-and-forget: auto-post milestone completion if share_activity
+    setImmediate(() => {
+      void (async () => {
+        try {
+          const { data: goalRow } = await this.supabase.admin
+            .from('user_goals')
+            .select('share_activity, title, domain')
+            .eq('id', goalId)
+            .maybeSingle();
+          const gr = goalRow as { share_activity?: boolean; title?: string; domain?: string } | null;
+          if (gr?.share_activity !== false) {
+            const { data: profile } = await this.supabase.admin
+              .from('public_profiles')
+              .select('profile_document')
+              .eq('user_id', user.id)
+              .maybeSingle();
+            const doc = (profile as { profile_document?: Record<string, unknown> } | null)?.profile_document ?? {};
+            const displayName = (doc['display_name'] as string) ?? user.name ?? 'Someone';
+            await this.feedService.autoPost(
+              user.id,
+              displayName,
+              'milestone_share',
+              `✅ ${displayName} completed "${milestone.title}" on their goal "${gr?.title ?? ''}"`,
+              gr?.domain ?? domain,
+              goalId,
+            );
+          }
+        } catch (err) {
+          this.logger.error(`Auto-post after milestone complete failed: ${String(err)}`);
+        }
+      })();
+    });
 
     return milestone;
   }

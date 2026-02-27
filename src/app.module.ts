@@ -11,6 +11,7 @@ import { MemoryModule } from './memory/memory.module.js';
 import { PersonalizationModule } from './personalization/personalization.module.js';
 import { CalendarModule } from './calendar/calendar.module.js';
 import { ReshufflingModule } from './reshuffling/reshuffling.module.js';
+import { CommunityModule } from './community/community.module.js';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ReshufflingModule } from './reshuffling/reshuffling.module.js';
     PersonalizationModule,
     CalendarModule,
     ReshufflingModule,
+    CommunityModule,
   ],
   controllers: [AppController],
   providers: [],
