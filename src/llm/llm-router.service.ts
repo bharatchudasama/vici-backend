@@ -29,6 +29,7 @@ const OPENAI_TASK_TYPES = new Set<LlmTaskType>([
   LlmTaskType.EMAIL_DRAFT,
   LlmTaskType.DAILY_SCHEDULE,
   LlmTaskType.CHAT_ASSIST, // Tier 2: VICI in-chat contextual assistant (OpenAI streaming)
+  LlmTaskType.TASK_BREAKDOWN, // Tier 2: milestone → tasks + habits for intraweek planning
 ]);
 
 const ANTHROPIC_TASK_TYPES = new Set<LlmTaskType>([

@@ -4,11 +4,11 @@
 
 ## **📍 Current Execution State**
 
-* **Active Sprint:** Sprint 3
-* **Active Day:** Day 14 (Day 13 COMPLETE)
-* **Current Task:** Agentic Execution
+* **Active Sprint:** Sprint 4
+* **Active Day:** Day 18+ (Tasks & Habits system COMPLETE)
+* **Current Task:** Tasks & Habits intraweek planning layer — DONE. Next: Agentic Execution or Analytics.
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-02-27
+* **Last Updated:** 2026-02-28
 
 ## **✅ Completed Milestones**
 
@@ -78,6 +78,22 @@
   * [x] CommunityModule updated: exports [MatchProfileBuilderService, FeedService, CohortService]; all 6 new services + 3 new controllers registered
   * [x] Demo UI updated: Notifications panel (bell + unread badge), Cohorts panel (search, create, join, messages), Circles panel (list + DM thread + send)
   * [x] `tsc --noEmit` → 0 errors
+* [x] **Days 14-17: Channels + WebSocket + Feed Interactions + VICI-in-Chat** (2026-02-27)
+  * [x] Migration `20260227000017_cohort_channels.sql`: `cohort_channels` (channel_id, cohort_id, name, type CHECK('text','announcement','forum'), position, is_default); `parent_id`/`reply_count` added to `cohort_messages`; `trg_reply_count` trigger; RLS policies.
+  * [x] CohortService updated: `create()` auto-creates #general (is_default=true), #wins, #resources channels. New methods: `createChannel`, `getChannels`, `updateChannel`, `deleteChannel` (cannot delete default), `getDefaultChannel`, `getChannelMessages`, `postChannelMessage` (announcement = admin only), `getThreadReplies`.
+  * [x] CohortController updated: POST/GET `/:id/channels`, PATCH/DELETE `/:id/channels/:channelId`, GET/POST `/:id/channels/:channelId/messages`, GET `/:id/channels/:channelId/messages/:msgId/replies`.
+  * [x] Migration `20260228000018_e2ee_stubs.sql`: `user_keys` (identity_pubkey, signed_prekey); `encrypted_content`/`ephemeral_pubkey`/`nonce`/`e2ee BOOLEAN` on `circle_messages`; `e2ee_enabled` on `circles`; `is_vici_request`/`vici_query`/`vici_response` on both message tables.
+  * [x] `MessagingGateway` at `/ws` (Socket.io): JWT auth on connect; auto-joins `ch:{channelId}`, `circle:{circleId}`, `user:{userId}` rooms; handles `channel:send`, `circle:send`, `typing:start/stop`, `msg:react`; emits `channel:message`, `circle:message`, `typing:*`, `msg:reaction`, `notification:push`, `vici:response`. Redis adapter via `UPSTASH_REDIS_IOREDIS_URL` for multi-instance ECS scaling.
+  * [x] `MessagingService`: `sendChannelMessage`, `sendCircleMessage`, `addMessageReaction` — DB writes + room broadcasts.
+  * [x] `ViciChatService.handleViciMention()`: extracts `@vici` query, marks `is_vici_request=true`, gathers profile+memory+convo context (DMs: invoking user only), streams `CHAT_ASSIST` response via `broadcastViciToken`, persists VICI reply as system message.
+  * [x] `MessagingModule.onModuleInit()` — setter injection: `gateway.setViciChatService(viciChatService)` avoids circular dependency.
+  * [x] `CHAT_ASSIST` added to `LlmTaskType` enum (Tier 2, gpt-4o-mini). `LlmRouterService.stream()` async generator added.
+  * [x] `src/llm/prompts/chat-assist.prompt.ts` — `buildChatAssistPrompt()` (profile + mem0 + conversation context + query).
+  * [x] Migration `20260228000019_feed_interactions.sql`: `post_reactions` (like/fire/insightful/mindblown); `post_comments` (threaded via `parent_id`); `message_reactions` (cohort+circle, adds 'done'); triggers: `trg_post_reaction_counts` (updates `reaction_count` + `top_reactions JSONB`), `trg_post_comment_count`.
+  * [x] `FeedInteractionService` + `FeedInteractionController`: POST/DELETE `/posts/:id/react`, GET/POST `/posts/:id/comments`, DELETE `/posts/:id/comments/:commentId`.
+  * [x] `FeedService.getFeed()` enriched with `my_reaction` field per post (calls `enrichWithUserReactions()`).
+  * [x] npm packages installed: `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`, `ioredis`.
+  * [x] `tsc --noEmit` → 0 errors. Committed + pushed `0073078`.
 
 ## **🏗️ Architecture Matrix**
 
@@ -146,6 +162,20 @@
 | `src/community/interfaces/` | match-profile, match, feed, seed-archetypes, cohort, circle, notification interfaces |
 | `src/community/dto/create-cohort.dto.ts` | CreateCohortDto, JoinByCodeDto, PostMessageDto, JoinRequestDto |
 | `src/community/dto/create-circle.dto.ts` | CreateCircleDto, SendMessageDto, AddMemberDto |
+| `src/community/dto/feed-interaction.dto.ts` | ReactToPostDto, AddCommentDto |
+| `src/community/feed-interaction.service.ts` | react/unreact, add/delete/list comments |
+| `src/community/feed-interaction.controller.ts` | /posts/:id/react (POST/DELETE), /posts/:id/comments (GET/POST/DELETE) |
+| `src/tasks/tasks.service.ts` | generateWeekTasks (LLM), getTodayTasks, getWeekTasks, createTask, completeTask, logHabit, getHabits, rescheduleTask, deleteTask |
+| `src/tasks/tasks.controller.ts` | Tasks + habits endpoints (12 routes) |
+| `src/tasks/tasks.module.ts` | TasksModule — exports TasksService |
+| `src/tasks/interfaces/task.interface.ts` | TaskRow, HabitLogRow, TaskType, RecurrenceRule, LlmTaskBreakdownResponse |
+| `src/tasks/dto/create-task.dto.ts` | CreateTaskDto, UpdateTaskDto, RescheduleTaskDto, LogHabitDto, GenerateWeekTasksDto |
+| `src/llm/prompts/task-breakdown.prompt.ts` | TASK_BREAKDOWN prompt — milestones → tasks + habits JSON |
+| `src/messaging/messaging.gateway.ts` | Socket.io gateway at /ws — JWT auth, room joins, channel/circle/typing/react events |
+| `src/messaging/messaging.service.ts` | sendChannelMessage, sendCircleMessage, addMessageReaction |
+| `src/messaging/vici-chat.service.ts` | handleViciMention — @vici in channels/DMs, streaming CHAT_ASSIST response |
+| `src/messaging/messaging.module.ts` | MessagingModule — setter injection of ViciChatService to avoid circular deps |
+| `src/llm/prompts/chat-assist.prompt.ts` | buildChatAssistPrompt() — profile + mem0 + convo context + @vici query |
 | `public/index.html` | Demo UI — auth + CRUD + SSE test + milestone completion + reshuffle + calendar + community matching |
 | `public/1/index.html` | User flow monitor — 6-step guided demo (Step 6 = Reshuffle + Calendar diff UI) |
 | `supabase/migrations/20260223000001_init_users.sql` | users, user_profiles, public_profiles |
@@ -172,8 +202,9 @@ MEM0_API_KEY=
 # Cache & Queues
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
+UPSTASH_REDIS_IOREDIS_URL=   # rediss://... — used by Socket.io Redis adapter (ioredis-compatible)
 
-# Email (Sprint 3)
+# Email (Sprint 4)
 RESEND_API_KEY=
 ```
 
@@ -182,7 +213,7 @@ RESEND_API_KEY=
 | Tier | Task Type | Model | Provider | UX Pattern |
 | :---- | :---- | :---- | :---- | :---- |
 | **Tier 1** | MEMORY_DENSITY_GATE, INTENT_CLASSIFY, NUDGE_TEXT, SKILL_LEVEL_EVAL, MILESTONE_PRIORITY_RANK, TAG_EXTRACTION | gpt-4o-mini | OpenAI | Instant |
-| **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT, DAILY_SCHEDULE | gpt-4o-mini | OpenAI | Standard |
+| **Tier 2** | CHAT_RESPONSE, MEMORY_SYNTHESIS, INSIGHT_GENERATION, EMAIL_DRAFT, DAILY_SCHEDULE, CHAT_ASSIST, TASK_BREAKDOWN | gpt-4o-mini | OpenAI | Standard (WebSocket stream) |
 | **Tier 3** | GOAL_BREAKDOWN, PLAN_RESHUFFLE, GROWTH_SCORE_QUALITY | claude-sonnet-4-5 | Anthropic | **SSE stream** |
 | **Tier 4** | AGENTIC_EMAIL, AGENTIC_DOCUMENT, AGENTIC_RESEARCH | claude-sonnet-4-5 + tools | Anthropic | **202 → BullMQ** |
 | **Embeddings** | EMBEDDING | text-embedding-3-small | OpenAI | Standard |
@@ -205,7 +236,10 @@ RESEND_API_KEY=
 * [x] New tables: scheduled_blocks, weekly_outcomes, reshuffle_history, calendar_snapshots (`20260225000014_new_tables.sql`)
 * [x] Community matching: match_profiles, matches, posts, feed_config (`20260226000015_community_matching.sql`)
 * [x] Cohorts, circles, notifications, cohort_join_requests (`20260226000016_cohorts_circles.sql`)
-* [ ] tasks, task_handoffs
+* [x] Cohort channels, cohort_messages thread support (`20260227000017_cohort_channels.sql`)
+* [x] E2EE stubs: user_keys, encrypted_content/nonce on circle_messages, vici_* columns (`20260228000018_e2ee_stubs.sql`)
+* [x] Feed interactions: post_reactions, post_comments, message_reactions + triggers (`20260228000019_feed_interactions.sql`)
+* [x] tasks, habit_logs, task_handoffs + task_id FK on scheduled_blocks (`20260228000021_tasks_habits.sql`)
 * [ ] agentic_tasks, agentic_permissions
 * [ ] daily_analytics
 
@@ -271,6 +305,30 @@ RESEND_API_KEY=
 | GET | /api/v1/notifications/unread-count | JWT | Unread count for badge |
 | PATCH | /api/v1/notifications/:id/read | JWT | Mark single notification read |
 | POST | /api/v1/notifications/mark-all-read | JWT | Mark all notifications read |
+| POST | /api/v1/cohorts/:id/channels | JWT | Create a channel in cohort (admin only) |
+| GET | /api/v1/cohorts/:id/channels | JWT | List cohort channels |
+| PATCH | /api/v1/cohorts/:id/channels/:channelId | JWT | Update channel (admin only) |
+| DELETE | /api/v1/cohorts/:id/channels/:channelId | JWT | Delete channel (admin, cannot delete default) |
+| GET | /api/v1/cohorts/:id/channels/:channelId/messages | JWT | Channel message feed (cursor-based) |
+| POST | /api/v1/cohorts/:id/channels/:channelId/messages | JWT | Post message to channel |
+| GET | /api/v1/cohorts/:id/channels/:channelId/messages/:msgId/replies | JWT | Thread replies |
+| POST | /api/v1/posts/:id/react | JWT | React to feed post (like/fire/insightful/mindblown) |
+| DELETE | /api/v1/posts/:id/react | JWT | Remove reaction from post |
+| GET | /api/v1/posts/:id/comments | JWT | List comments on post |
+| POST | /api/v1/posts/:id/comments | JWT | Add comment to post |
+| DELETE | /api/v1/posts/:id/comments/:commentId | JWT | Delete own comment |
+| WS | /ws | JWT (handshake) | Socket.io gateway — channel/circle messaging + VICI streaming |
+| POST | /api/v1/goals/:goalId/tasks/generate-week | JWT | LLM breaks this week's milestones → tasks + habits (idempotent; ?force=true to regenerate) |
+| GET | /api/v1/tasks/today | JWT | Today's tasks + this week's unscheduled todos (with habit log status) |
+| GET | /api/v1/tasks/week?week_start= | JWT | All tasks for a week (defaults to current Monday) |
+| GET | /api/v1/tasks/habits | JWT | All active habits (with recurrence rules) |
+| POST | /api/v1/tasks | JWT | Manually create a task or habit |
+| PATCH | /api/v1/tasks/:id | JWT | Update task (title, status, priority, schedule, auto_verify, integration_source) |
+| PATCH | /api/v1/tasks/:id/complete | JWT | Mark a TASK as DONE (binary; use /habits/:id/log for habits) |
+| POST | /api/v1/tasks/:id/reschedule | JWT | Intraweek reschedule — change due_at (+ optional start_at) |
+| DELETE | /api/v1/tasks/:id | JWT | Delete a task |
+| POST | /api/v1/habits/:id/log | JWT | Log a HABIT completion (value + unit optional; upserts on task_id + logged_date) |
+| GET | /api/v1/habits/:id/logs | JWT | Habit completion history (last 30 logs) |
 
 ## **📋 TODO: Tiered Context Injection System**
 
@@ -320,3 +378,4 @@ POST /api/v1/goals  →  SSE stream
 * `@supabase/supabase-js` — DB + Auth client
 * `class-validator`, `class-transformer` — DTO validation
 * *(Day 6-7)* `mem0ai` — memory SDK
+* *(Day 15)* `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`, `ioredis` — WebSocket + Redis adapter

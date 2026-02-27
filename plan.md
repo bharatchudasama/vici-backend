@@ -78,27 +78,51 @@
   * [x] SeedService extended: seeds 8 cohorts with members + messages.
   * [x] Demo UI updated: Notifications panel, Cohorts panel (search/create/join/messages), Circles panel.
   * [x] tsc --noEmit → 0 errors.
-* [ ] **Day 14-15: Agentic Execution (Ref: Constitution Sec 5)**  
-  * [ ] DB Migrations: agentic_tasks, agentic_permissions.  
-  * [ ] Integrate Resend SDK for Agentic Email capabilities.  
-  * [ ] Implement stateless Document creation (LLM -> Stream to Supabase Storage).
+* [x] **Day 14: Cohort Channels (Discord-style) (2026-02-27)**
+  * [x] DB Migration `20260227000017_cohort_channels.sql`: `cohort_channels` table (text/announcement/forum types), `parent_id` + `reply_count` added to `cohort_messages`, `trg_reply_count` trigger.
+  * [x] CohortService: `createChannel`, `getChannels`, `updateChannel`, `deleteChannel` (admin, cannot delete default), `getChannelMessages`, `postChannelMessage` (announcement = admin only), `getThreadReplies`, `getDefaultChannel`.
+  * [x] CohortService.create() now auto-creates 3 default channels: `#general` (text, is_default), `#wins` (text), `#resources` (announcement).
+  * [x] CohortController: POST/GET `/:id/channels`, PATCH/DELETE `/:id/channels/:channelId`, GET/POST `/:id/channels/:channelId/messages`, GET `/:id/channels/:channelId/messages/:msgId/replies`.
+* [x] **Day 15: WebSocket Gateway + E2EE Stubs (2026-02-27)**
+  * [x] DB Migration `20260228000018_e2ee_stubs.sql`: `user_keys` (identity_pubkey, signed_prekey), `encrypted_content`/`ephemeral_pubkey`/`nonce`/`e2ee` on `circle_messages`, `e2ee_enabled` on `circles`, `is_vici_request`/`vici_query`/`vici_response` columns on both message tables.
+  * [x] `MessagingGateway` (`@WebSocketGateway('/ws')`, Socket.io): JWT auth on connect, auto-joins `ch:{channelId}`/`circle:{circleId}`/`user:{userId}` rooms. Events: `channel:send`, `circle:send`, `typing:start`, `typing:stop`, `msg:react`. Redis adapter support via `UPSTASH_REDIS_IOREDIS_URL`.
+  * [x] `MessagingService`: `sendChannelMessage`, `sendCircleMessage`, `addMessageReaction` — all DB writes + broadcasts.
+  * [x] `MessagingModule` with setter injection (`onModuleInit`) to wire `ViciChatService` → `MessagingGateway` without circular deps.
+  * [x] Packages: `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`, `ioredis` added.
+* [x] **Day 16: Feed Interactions (2026-02-27)**
+  * [x] DB Migration `20260228000019_feed_interactions.sql`: `post_reactions` (like/fire/insightful/mindblown), `post_comments` (threaded via `parent_id`), `message_reactions` (cohort+circle). Triggers for `reaction_count`/`comment_count`/`top_reactions JSONB` on `posts`.
+  * [x] `FeedInteractionService`: react/unreact to posts, list/add/delete comments.
+  * [x] `FeedInteractionController`: POST/DELETE `/posts/:id/react`, GET/POST `/posts/:id/comments`, DELETE `/posts/:id/comments/:commentId`.
+  * [x] `FeedService.getFeed()` enriched with `my_reaction` field per post.
+* [x] **Day 17: VICI-in-Chat (2026-02-27)**
+  * [x] `CHAT_ASSIST` task type added to `LlmTaskType` enum (Tier 2, gpt-4o-mini, streaming).
+  * [x] `LlmRouterService.stream()` async generator method added for WebSocket token streaming.
+  * [x] `src/llm/prompts/chat-assist.prompt.ts` — `buildChatAssistPrompt()` with profile + mem0 context + conversation history.
+  * [x] `ViciChatService.handleViciMention()`: extracts query from `@vici` mention, marks `is_vici_request=true`, streams VICI response via `broadcastViciToken`, persists as system message. In DMs: ONLY reads invoking user's messages (privacy).
+  * [x] `tsc --noEmit` → 0 errors. Pushed to origin/main.
 
-## **🚀 Sprint 4: Polish + Deploy + IaC (Days 16-20)**
+## **🚀 Sprint 4: Polish + Deploy + IaC (Days 18-20)**
 
-* Objective: Analytics + Railway Launch + AWS ECS Prep*
+* Objective: Agentic Execution + Analytics + Railway Launch + AWS ECS Prep*
 
-* [ ] **Day 16-17: Analytics (Ref: Constitution Sec 6)**  
-  * [ ] DB Migration: daily_analytics.  
-  * [ ] Implement Growth Score calculation logic.  
-  * [ ] Implement /api/v1/analytics/growth endpoints.  
-* [ ] **Day 18: Operational Readiness**  
-  * [ ] Implement /health endpoint (Required for Railway routing and AWS ALB).  
-  * [ ] DB Migration: notifications.  
-  * [ ] Implement internal notification tracking service.  
-* [ ] **Day 19: AWS Infrastructure as Code (Phase 2 Prep)**  
-  * [ ] Generate /terraform directory.  
-  * [ ] Write Terraform configurations for: AWS VPC, ECS Fargate Cluster, Task Definitions, ALB, and ECR. *(Do NOT apply)*.  
-* [ ] **Day 20: Production Deploy (Phase 1)**  
-  * [ ] Final code polish and tsc strict checks.  
-  * [ ] Deploy Dockerfile to Railway via GitHub integration.  
+* [x] **Day 18: Tasks & Habits Intraweek Planning Layer**
+  * [x] DB Migration `20260228000021_tasks_habits.sql`: tasks, habit_logs, task_handoffs + task_id FK on scheduled_blocks. Full RLS.
+  * [x] TASK_BREAKDOWN LlmTaskType (Tier 2, gpt-4o-mini) + prompt at `src/llm/prompts/task-breakdown.prompt.ts`.
+  * [x] TasksService: generateWeekTasks (LLM idempotent), getTodayTasks, getWeekTasks, getHabits, createTask, updateTask, completeTask, rescheduleTask, deleteTask, logHabit, getHabitLogs.
+  * [x] TasksController: 12 endpoints (POST generate-week, GET today, GET week, GET habits, POST tasks, PATCH update/complete/reschedule, DELETE, POST log-habit, GET habit-logs).
+  * [x] auto_verify_enabled + integration_source + integration_config columns ready for future Apple Health / GitHub integrations.
+  * [x] tsc --noEmit → 0 errors.
+* [ ] **Day 19: Agentic Execution (Ref: Constitution Sec 5)**
+  * [ ] DB Migrations: agentic_tasks, agentic_permissions.
+  * [ ] Integrate Resend SDK for Agentic Email capabilities.
+  * [ ] Implement stateless Document creation (LLM → Stream to Supabase Storage).
+* [ ] **Day 19: Analytics + Operational Readiness (Ref: Constitution Sec 6)**
+  * [ ] DB Migration: daily_analytics.
+  * [ ] Implement Growth Score calculation logic.
+  * [ ] Implement /api/v1/analytics/growth endpoints.
+  * [ ] Confirm /health endpoint works for Railway routing and AWS ALB.
+* [ ] **Day 20: AWS IaC + Production Deploy (Phase 1)**
+  * [ ] Generate /terraform directory with VPC, ECS Fargate, Task Definitions, ALB, ECR. *(Do NOT apply)*.
+  * [ ] Final code polish and tsc strict checks.
+  * [ ] Deploy Dockerfile to Railway via GitHub integration.
   * [ ] Configure Supabase production connection pooling URL (Supavisor).
