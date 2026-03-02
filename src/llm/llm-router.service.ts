@@ -7,6 +7,9 @@ import type {
   LlmCompletionRequest,
   LlmModelConfig,
   LlmStreamRequest,
+  AgenticCompletionRequest,
+  AgenticStepResult,
+  AssistantContentBlock,
 } from './interfaces/llm-request.interface.js';
 
 // ── Model identifiers (locked in architecture) ────────────────────────────
@@ -132,6 +135,83 @@ export class LlmRouterService {
     });
     const output = response.choices[0]?.message?.content?.trim();
     return output === '1';
+  }
+
+  /**
+   * Single step of a Tier 4 agentic multi-turn tool-use conversation.
+   *
+   * ProactiveService manages the outer loop. This method keeps ALL Anthropic
+   * SDK usage inside LlmRouterService per architecture rules.
+   *
+   * @param request - Current messages, tool definitions, and system prompt
+   * @returns Structured step result (text OR tool call requests)
+   */
+  async completeAgenticStep(
+    request: AgenticCompletionRequest,
+  ): Promise<AgenticStepResult> {
+    this.logger.debug(
+      `[completeAgenticStep] messages=${request.messages.length} tools=${request.tools.length}`,
+    );
+
+    const response = await this.anthropic.messages.create({
+      model: ANTHROPIC_CHAT_MODEL,
+      max_tokens: request.maxTokens ?? 4096,
+      system: request.systemPrompt,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      messages: request.messages as any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      tools: request.tools as any,
+    });
+
+    const inputTokens = response.usage?.input_tokens ?? 0;
+    const outputTokens = response.usage?.output_tokens ?? 0;
+
+    // Build assistant content blocks for the next turn
+    const assistantContent: AssistantContentBlock[] = response.content.map((block) => {
+      if (block.type === 'text') {
+        return { type: 'text' as const, text: block.text };
+      }
+      if (block.type === 'tool_use') {
+        return {
+          type: 'tool_use' as const,
+          id: block.id,
+          name: block.name,
+          input: block.input as Record<string, unknown>,
+        };
+      }
+      // Unknown block type — treat as text to satisfy literal union
+      return { type: 'text' as const };
+    });
+
+    if (response.stop_reason === 'tool_use') {
+      const toolCalls = response.content
+        .filter((b) => b.type === 'tool_use')
+        .map((b) => ({
+          id: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).id,
+          name: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).name,
+          input: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).input as Record<string, unknown>,
+        }));
+
+      return {
+        stop_reason: 'tool_use',
+        tool_calls: toolCalls,
+        assistant_content: assistantContent,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      };
+    }
+
+    // end_turn or max_tokens
+    const textBlock = response.content.find((b) => b.type === 'text');
+    const text = textBlock?.type === 'text' ? textBlock.text : '';
+
+    return {
+      stop_reason: response.stop_reason === 'max_tokens' ? 'max_tokens' : 'end_turn',
+      text,
+      assistant_content: assistantContent,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    };
   }
 
   // ── Private helpers ──────────────────────────────────────────────────────

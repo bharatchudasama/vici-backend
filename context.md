@@ -5,10 +5,10 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 4
-* **Active Day:** Day 18+ (Tasks & Habits system COMPLETE)
-* **Current Task:** Tasks & Habits intraweek planning layer — DONE. Next: Agentic Execution or Analytics.
+* **Active Day:** Day 19 COMPLETE. Day 20 next — Railway Deploy + AWS IaC.
+* **Current Task:** Analytics module DONE. Agentic skill matching fixed (richer embeddings + threshold).
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-02-28
+* **Last Updated:** 2026-03-03
 
 ## **✅ Completed Milestones**
 
@@ -94,6 +94,30 @@
   * [x] `FeedService.getFeed()` enriched with `my_reaction` field per post (calls `enrichWithUserReactions()`).
   * [x] npm packages installed: `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`, `ioredis`.
   * [x] `tsc --noEmit` → 0 errors. Committed + pushed `0073078`.
+
+* [x] **Day 19: Agentic Execution Engine** (2026-03-03)
+  * [x] Migration `20260301000022_agentic.sql`: `skill_registry` (pgvector HNSW, quality_score, source enum), `agentic_tasks` (task_type + classification + status enums, friction_report JSONB, file path arrays), `agentic_permissions` (per-user feature flags + token budget), `daily_briefs` (UNIQUE per user+date). SQL helpers: `match_skills()`, `increment_skill_success()`, `increment_skill_used()`, `deactivate_low_quality_skills()`. Full RLS on all tables.
+  * [x] **AgenticModule** (`src/agentic/`): 7 services + 1 controller + 1 WebSocket gateway.
+    * `AgenticService` — CRUD for agentic_tasks; `getTokensUsedToday()` for budget enforcement.
+    * `SkillRegistryService` — pgvector semantic skill search (`match_skills` RPC), quality tracking (`increment_skill_success/used`, `deactivate_low_quality_skills`), `seedBuiltInSkills()`, skill content auditing.
+    * `SandboxService` — AWS Lambda invocation (`@aws-sdk/client-lambda`). Generates pre-signed Supabase Storage URLs for I/O (avoids 6MB payload limit). Gracefully disabled when AWS creds absent. Code safety checker blocks `import requests`, `os.system`, `eval()`, etc.
+    * `ProactiveService` — daily execution engine. `runDailyExecution()`: loads context + permissions → token budget check → load tasks → classify each (FULL_EXECUTE/PARTIAL/PREPARE_ONLY/BLOCKED) → execute via agentic tool loop → assemble brief. `runAgenticLoop()`: multi-turn Anthropic tool-use via `LlmRouterService.completeAgenticStep()`. Tools: `task_read`, `memory_search`, `run_code`.
+    * `AgenticQueueProcessor` — `@Processor('proactive')` BullMQ worker. Fires WS progress events (`execution_started`, `task_completed`, `execution_completed`/`failed`).
+    * `BriefWebSocketGateway` — Socket.io `/briefs` namespace. `subscribe/unsubscribe` events. `emitToBrief(userId, event)` for progress pushes.
+  * [x] `LlmRouterService.completeAgenticStep()` — single Anthropic API call step for Tier 4 tool-use. Returns `AgenticStepResult` (stop_reason + text/tool_calls + assistant_content). All SDK usage stays in LlmRouterService.
+  * [x] `AgenticCompletionRequest`, `AgenticStepResult`, `AgenticMessage`, `AssistantContentBlock`, `ToolDefinition`, `AgenticToolCall` interfaces added to `llm-request.interface.ts`.
+  * [x] **BullMQ root** registered in `AppModule` via `BullModule.forRootAsync()` using `UPSTASH_REDIS_IOREDIS_URL`. `@nestjs/bull` + `bull` + `@aws-sdk/client-lambda` installed.
+  * [x] **Terraform** (DO NOT apply): `terraform/lambda/main.tf` (ECR repos + IAM + 2 Lambda functions, NO VPC → $0 NAT), `variables.tf`, `sandbox/Dockerfile` (Python 3.12, pandas/openpyxl/pdfplumber/etc.), `sandbox/index.py` (pre-signed URL I/O), `sandbox/build.sh`, `discovery/Dockerfile` (Node 20, pre-installed CLI), `discovery/index.js` (NPM search + GitHub SKILL.md fetch, domain whitelist), `discovery/build.sh`.
+  * [x] **AgenticController** endpoints: `POST /api/v1/agentic/briefs/generate` (202 + BullMQ job), `GET /api/v1/agentic/briefs/today` (cached brief), `GET /api/v1/agentic/tasks` (history), `PATCH /api/v1/agentic/tasks/:id/approve` (PARTIAL draft approval).
+  * [x] `tsc --noEmit` → 0 errors.
+
+* [x] **Day 19: Analytics + Agentic Skill Fix** (2026-03-03)
+  * [x] Migration `20260303000023_analytics.sql`: `daily_analytics` table (tasks_completed, habits_logged, milestones_completed, skill_level_snapshot, active_streak_days, growth_score NUMERIC 0-100, UNIQUE user+date) + `growth_trend` view (7-day rolling avg) + RLS.
+  * [x] **AnalyticsModule** (`src/analytics/`): `AnalyticsService` (computeAndSave, getGrowthSummary, getHistory, computeStreak), `AnalyticsController` (GET /growth, GET /growth/history, POST /growth/compute).
+  * [x] Growth Score formula: skill_component (0-40) + task_component (0-30) + habit_component (0-20) + milestone_component (0-10).
+  * [x] `/health` endpoint confirmed working for Railway + AWS ALB.
+  * [x] Agentic skill matching fixed: `example_queries` field added to `SeedSkillInput` — richer embeddings include example task phrases (e.g. "Analyse experiment CSV results" → final_score=0.549, FULL_EXECUTE). FULL_EXECUTE threshold lowered 0.6→0.43. `SandboxService.findSkills()` wired as discovery fallback in `SkillRegistryService`. Seed endpoint now force-reseeds (DELETE built-in + reinsert).
+  * [x] Test results: 50 pass, 0 fail, 3 skip. CSV/PDF/Excel tasks reach FULL_EXECUTE with correct permissions.
 
 ## **🏗️ Architecture Matrix**
 
@@ -206,6 +230,13 @@ UPSTASH_REDIS_IOREDIS_URL=   # rediss://... — used by Socket.io Redis adapter 
 
 # Email (Sprint 4)
 RESEND_API_KEY=
+
+# AWS Lambda (Day 19 — Agentic Execution)
+AWS_REGION=ap-south-1
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+LAMBDA_SANDBOX_ARN=arn:aws:lambda:ap-south-1:<account-id>:function:vici-sandbox
+LAMBDA_DISCOVERY_ARN=arn:aws:lambda:ap-south-1:<account-id>:function:vici-discovery
 ```
 
 ## **🤖 LLM Routing Architecture**

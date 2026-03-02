@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
+import { BullModule } from '@nestjs/bull';
 import { join } from 'path';
 import { AppController } from './app.controller.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
@@ -14,6 +15,8 @@ import { ReshufflingModule } from './reshuffling/reshuffling.module.js';
 import { CommunityModule } from './community/community.module.js';
 import { MessagingModule } from './messaging/messaging.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
+import { AgenticModule } from './agentic/agentic.module.js';
+import { AnalyticsModule } from './analytics/analytics.module.js';
 
 @Module({
   imports: [
@@ -30,6 +33,30 @@ import { TasksModule } from './tasks/tasks.module.js';
       exclude: ['/api/{*path}'],
     }),
 
+    // ── BullMQ root — Redis connection for all queues ─────────────────
+    // Upstash requires explicit TLS options; parse rediss:// URL into ioredis options.
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const redisUrl = config.get<string>('UPSTASH_REDIS_IOREDIS_URL');
+        if (redisUrl?.startsWith('rediss://')) {
+          const u = new URL(redisUrl);
+          return {
+            redis: {
+              host: u.hostname,
+              port: parseInt(u.port || '6380'),
+              password: u.password ? decodeURIComponent(u.password) : undefined,
+              tls: { rejectUnauthorized: false },
+              maxRetriesPerRequest: 3,
+              connectTimeout: 10000,
+            },
+          };
+        }
+        return { redis: redisUrl ?? 'redis://localhost:6379' };
+      },
+    }),
+
     // ── Infrastructure modules ────────────────────────────────────────
     SupabaseModule, // @Global — available everywhere without re-importing
     LlmModule,
@@ -44,6 +71,8 @@ import { TasksModule } from './tasks/tasks.module.js';
     CommunityModule,
     MessagingModule,
     TasksModule,
+    AgenticModule,
+    AnalyticsModule,
   ],
   controllers: [AppController],
   providers: [],

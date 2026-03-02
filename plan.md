@@ -112,15 +112,20 @@
   * [x] TasksController: 12 endpoints (POST generate-week, GET today, GET week, GET habits, POST tasks, PATCH update/complete/reschedule, DELETE, POST log-habit, GET habit-logs).
   * [x] auto_verify_enabled + integration_source + integration_config columns ready for future Apple Health / GitHub integrations.
   * [x] tsc --noEmit → 0 errors.
-* [ ] **Day 19: Agentic Execution (Ref: Constitution Sec 5)**
-  * [ ] DB Migrations: agentic_tasks, agentic_permissions.
-  * [ ] Integrate Resend SDK for Agentic Email capabilities.
-  * [ ] Implement stateless Document creation (LLM → Stream to Supabase Storage).
-* [ ] **Day 19: Analytics + Operational Readiness (Ref: Constitution Sec 6)**
-  * [ ] DB Migration: daily_analytics.
-  * [ ] Implement Growth Score calculation logic.
-  * [ ] Implement /api/v1/analytics/growth endpoints.
-  * [ ] Confirm /health endpoint works for Railway routing and AWS ALB.
+* [x] **Day 19: Agentic Execution (Ref: Constitution Sec 5)**
+  * [x] DB Migrations: skill_registry, agentic_tasks, agentic_permissions, daily_briefs + SQL helpers (match_skills, increment_skill_success/used, deactivate_low_quality_skills). Migration: `20260301000022_agentic.sql`.
+  * [x] AgenticModule: AgenticService (CRUD), SkillRegistryService (semantic skill search + quality tracking), SandboxService (AWS Lambda invocation + graceful fallback), ProactiveService (daily execution engine, multi-turn tool loop via LlmRouterService.completeAgenticStep()), AgenticQueueProcessor (BullMQ 'proactive' queue), BriefWebSocketGateway (/briefs namespace), AgenticController (POST generate, GET today, GET tasks, PATCH approve).
+  * [x] LlmRouterService extended: `completeAgenticStep()` for Tier 4 agentic tool-use multi-turn conversations (Anthropic). All SDK usage stays inside LlmRouterService per arch rules.
+  * [x] BullMQ root registered in AppModule with Upstash Redis (UPSTASH_REDIS_IOREDIS_URL).
+  * [x] Terraform: terraform/lambda/main.tf, variables.tf, sandbox/Dockerfile+index.py+build.sh, discovery/Dockerfile+index.js+build.sh. DO NOT apply.
+  * [x] tsc --noEmit → 0 errors.
+  * [x] E2E test suite verified: 50 pass, 0 fail (test-agentic.mjs). Fixes: @Controller('agentic') path, Redis ioredis TLS config, HTTP 200 on POST skill endpoints, target_date field in test.
+* [x] **Day 19: Analytics + Operational Readiness (Ref: Constitution Sec 6)**
+  * [x] DB Migration: daily_analytics (+ growth_trend view, RLS, idx). Migration `20260303000023_analytics.sql`.
+  * [x] Implement Growth Score calculation logic: skill (0-40) + task (0-30) + habit (0-20) + milestone (0-10) = 0-100.
+  * [x] Implement /api/v1/analytics/growth endpoints: GET growth, GET growth/history, POST growth/compute.
+  * [x] Confirm /health endpoint works for Railway routing and AWS ALB.
+  * [x] Fix agentic skill matching: richer embeddings (example_queries), discovery Lambda fallback in SkillRegistryService, FULL_EXECUTE threshold 0.6 → 0.43. CSV/PDF/Excel tasks now reach FULL_EXECUTE. tsc --noEmit → 0 errors.
 * [ ] **Day 20: AWS IaC + Production Deploy (Phase 1)**
   * [ ] Generate /terraform directory with VPC, ECS Fargate, Task Definitions, ALB, ECR. *(Do NOT apply)*.
   * [ ] Final code polish and tsc strict checks.
