@@ -17,6 +17,7 @@ import { MessagingModule } from './messaging/messaging.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { AgenticModule } from './agentic/agentic.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { EmailModule } from './email/email.module.js';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { AnalyticsModule } from './analytics/analytics.module.js';
     // ── Infrastructure modules ────────────────────────────────────────
     SupabaseModule, // @Global — available everywhere without re-importing
     LlmModule,
+    EmailModule,    // @Global — EmailService available everywhere
 
     // ── Feature modules ───────────────────────────────────────────────
     AuthModule,

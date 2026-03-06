@@ -10,12 +10,22 @@ import { Logger } from '@nestjs/common';
 import type { TaskExecutionProgress } from './interfaces/agentic.interface.js';
 
 /**
- * BriefWebSocketGateway — provides real-time daily brief progress updates.
+ * BriefWebSocketGateway — real-time agent progress events.
  *
- * Clients subscribe with { userId } and receive progress events as
- * VICI works through their task list in the background queue.
+ * Namespace: /briefs
  *
- * Namespace: /briefs (separate from the main /ws messaging namespace)
+ * Rooms:
+ *   - brief:{userId}   — daily brief progress (legacy)
+ *   - agent:{userId}   — agent loop events (new)
+ *
+ * New events:
+ *   'agent_started'            { sessionId, task }
+ *   'agent_tool_call'          { sessionId, toolName, paramsSummary }
+ *   'agent_tool_result'        { sessionId, toolName, success }
+ *   'agent_approval_required'  { sessionId, pendingApproval }
+ *   'agent_artifact_created'   { sessionId, artifact }
+ *   'agent_completed'          { sessionId, artifacts, totalTokensUsed, turnsUsed }
+ *   'agent_failed'             { sessionId, error }
  */
 @WebSocketGateway({ namespace: 'briefs', cors: { origin: '*' } })
 export class BriefWebSocketGateway {
@@ -24,34 +34,49 @@ export class BriefWebSocketGateway {
 
   private readonly logger = new Logger(BriefWebSocketGateway.name);
 
-  /**
-   * Emit a progress event to all connections subscribed to a user's brief room.
-   * Called by AgenticQueueProcessor during job execution.
-   */
-  emitToBrief(userId: string, event: TaskExecutionProgress): void {
+  // ── Legacy: daily brief progress ───────────────────────────────────────────
+
+  emitToBrief(userId: string, event: Partial<TaskExecutionProgress>): void {
     this.server.to(`brief:${userId}`).emit('update', event);
   }
 
-  /** Subscribe to real-time brief updates for a user. */
+  // ── New: agent loop events ─────────────────────────────────────────────────
+
+  emitToAgent(userId: string, event: Partial<TaskExecutionProgress>): void {
+    this.server.to(`agent:${userId}`).emit('agent_event', event);
+  }
+
   @SubscribeMessage('subscribe')
   handleSubscribe(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { userId: string },
   ): { status: string } {
-    const room = `brief:${data.userId}`;
-    void client.join(room);
-    this.logger.log(`Client ${client.id} subscribed to ${room}`);
+    const briefRoom = `brief:${data.userId}`;
+    const agentRoom = `agent:${data.userId}`;
+    void client.join(briefRoom);
+    void client.join(agentRoom);
+    this.logger.log(`Client ${client.id} subscribed to ${briefRoom} and ${agentRoom}`);
     return { status: 'subscribed' };
   }
 
-  /** Unsubscribe from brief updates. */
+  @SubscribeMessage('subscribe_agent')
+  handleSubscribeAgent(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { userId: string },
+  ): { status: string } {
+    const room = `agent:${data.userId}`;
+    void client.join(room);
+    this.logger.log(`Client ${client.id} subscribed to agent room ${room}`);
+    return { status: 'subscribed' };
+  }
+
   @SubscribeMessage('unsubscribe')
   handleUnsubscribe(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { userId: string },
   ): { status: string } {
-    const room = `brief:${data.userId}`;
-    void client.leave(room);
+    void client.leave(`brief:${data.userId}`);
+    void client.leave(`agent:${data.userId}`);
     return { status: 'unsubscribed' };
   }
 }

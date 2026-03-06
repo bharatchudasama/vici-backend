@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   LambdaClient,
@@ -33,16 +33,22 @@ interface DiscoveryLambdaBody {
   error?: string;
 }
 
+const AGENTIC_OUTPUTS_BUCKET = 'agentic-outputs';
+
 /**
  * SandboxService — invokes AWS Lambda for isolated code execution
- * and skill discovery. Degrades gracefully when AWS credentials are absent.
+ * and skill discovery. Degrades gracefully when Lambda ARNs are absent.
+ *
+ * Credential strategy: uses the AWS SDK default credential provider chain.
+ * In local dev this picks up ~/.aws/credentials automatically.
+ * In production (Railway/ECS) set AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY env vars.
  *
  * Two Lambda functions:
  *  - vici-sandbox   (Python 3.12) — code execution with pre-installed ML packages
  *  - vici-discovery (Node 20)    — skills.sh CLI + domain-whitelisted HTTP fetch
  */
 @Injectable()
-export class SandboxService {
+export class SandboxService implements OnModuleInit {
   private readonly logger = new Logger(SandboxService.name);
   private readonly lambdaClient: LambdaClient | null;
   private readonly sandboxArn: string;
@@ -54,34 +60,51 @@ export class SandboxService {
     private readonly supabase: SupabaseService,
   ) {
     const awsRegion = this.config.get<string>('AWS_REGION');
-    const awsKey = this.config.get<string>('AWS_ACCESS_KEY_ID');
-    const awsSecret = this.config.get<string>('AWS_SECRET_ACCESS_KEY');
 
     this.sandboxArn = this.config.get<string>('LAMBDA_SANDBOX_ARN') ?? '';
     this.discoveryArn = this.config.get<string>('LAMBDA_DISCOVERY_ARN') ?? '';
 
-    if (awsRegion && awsKey && awsSecret && this.sandboxArn) {
-      this.lambdaClient = new LambdaClient({
-        region: awsRegion,
-        credentials: {
-          accessKeyId: awsKey,
-          secretAccessKey: awsSecret,
-        },
-      });
+    // Only require region + ARN — credentials come from the AWS SDK default
+    // provider chain: env vars → ~/.aws/credentials → EC2 instance profile.
+    if (awsRegion && this.sandboxArn) {
+      this.lambdaClient = new LambdaClient({ region: awsRegion });
       this.lambdaAvailable = true;
       this.logger.log('SandboxService: Lambda client initialised');
     } else {
       this.lambdaClient = null;
       this.lambdaAvailable = false;
       this.logger.warn(
-        'SandboxService: AWS credentials not configured — sandbox disabled',
+        'SandboxService: AWS_REGION or LAMBDA_SANDBOX_ARN not set — sandbox disabled',
       );
+    }
+  }
+
+  /** Ensure required storage buckets exist on startup. */
+  async onModuleInit(): Promise<void> {
+    await this.ensureBucket(AGENTIC_OUTPUTS_BUCKET, 52428800); // 50 MB — agent output files
+    await this.ensureBucket('user-files', 104857600);           // 100 MB — user input uploads
+  }
+
+  private async ensureBucket(name: string, fileSizeLimit: number): Promise<void> {
+    try {
+      const { error } = await this.supabase.admin.storage.createBucket(
+        name,
+        { public: false, fileSizeLimit },
+      );
+      if (error && !error.message.includes('already exists')) {
+        this.logger.error(`Failed to create '${name}' bucket`, error.message);
+      } else if (!error) {
+        this.logger.log(`Storage bucket '${name}' created`);
+      }
+    } catch (err) {
+      this.logger.warn(`onModuleInit: bucket check failed for '${name}'`, err);
     }
   }
 
   /**
    * Execute code in the isolated Lambda sandbox.
    * Uses pre-signed Supabase Storage URLs for file I/O (avoids Lambda payload limits).
+   * Returns signed download URLs (1 hour expiry) for each output file.
    */
   async executeCode(
     userId: string,
@@ -90,7 +113,7 @@ export class SandboxService {
   ): Promise<SandboxExecutionResult> {
     if (!this.lambdaAvailable || !this.lambdaClient) {
       throw new Error(
-        'Code sandbox unavailable: AWS Lambda not configured for this environment',
+        'Code sandbox unavailable: AWS_REGION or LAMBDA_SANDBOX_ARN not configured',
       );
     }
 
@@ -100,7 +123,7 @@ export class SandboxService {
 
     const startTime = Date.now();
 
-    // Generate pre-signed URLs for any input files stored in Supabase
+    // Generate pre-signed download URLs for any input files stored in Supabase
     const inputFileUrls: Array<{ name: string; url: string }> = [];
     if (options.input_file_paths?.length) {
       for (const path of options.input_file_paths) {
@@ -109,7 +132,9 @@ export class SandboxService {
           .createSignedUrl(path, 3600);
 
         if (error || !data) {
-          throw new Error(`Failed to sign input URL for ${path}: ${error?.message}`);
+          throw new Error(
+            `Failed to sign input URL for ${path}: ${error?.message}`,
+          );
         }
 
         const fileName = path.split('/').pop() ?? path;
@@ -117,15 +142,19 @@ export class SandboxService {
       }
     }
 
-    // Generate a pre-signed upload path for outputs
-    const outputBucket = `${userId}/${goalId}/outputs/${Date.now()}`;
+    // Output path prefix in the agentic-outputs bucket
+    const outputPrefix = `${userId}/${goalId}/outputs/${Date.now()}`;
+
+    // Generate a pre-signed upload URL for the Lambda to PUT output files
     const { data: uploadUrlData, error: uploadError } =
       await this.supabase.admin.storage
-        .from('user-files')
-        .createSignedUploadUrl(outputBucket);
+        .from(AGENTIC_OUTPUTS_BUCKET)
+        .createSignedUploadUrl(outputPrefix);
 
     if (uploadError || !uploadUrlData) {
-      throw new Error(`Failed to create output upload URL: ${uploadError?.message}`);
+      throw new Error(
+        `Failed to create output upload URL: ${uploadError?.message}`,
+      );
     }
 
     const payload: SandboxExecutionOptions = {
@@ -142,25 +171,28 @@ export class SandboxService {
 
     if (!lambdaResult || lambdaResult.statusCode !== 200) {
       const errMsg = lambdaResult?.body
-        ? JSON.parse(lambdaResult.body)?.error
+        ? (JSON.parse(lambdaResult.body) as { error?: string })?.error
         : 'Lambda invocation failed';
-      throw new Error(errMsg as string);
+      throw new Error(errMsg ?? 'Lambda invocation failed');
     }
 
     const body: SandboxLambdaBody = JSON.parse(lambdaResult.body);
 
-    // Build public URLs for output files
+    // Generate signed download URLs for each output file
     const outputFiles: SandboxOutputFile[] = [];
     for (const file of body.output_files ?? []) {
-      const filePath = `${outputBucket}/${file.name}`;
-      const { data: publicData } = this.supabase.admin.storage
-        .from('user-files')
-        .getPublicUrl(filePath);
+      // Lambda uploads to {output_upload_url}/{filename} per index.py line 86
+      const storagePath = `${outputPrefix}/${file.name}`;
+
+      const { data: signedData } = await this.supabase.admin.storage
+        .from(AGENTIC_OUTPUTS_BUCKET)
+        .createSignedUrl(storagePath, 3600);
 
       outputFiles.push({
         name: file.name,
         size: file.size,
-        url: publicData?.publicUrl,
+        storage_path: storagePath,
+        download_url: signedData?.signedUrl,
       });
     }
 

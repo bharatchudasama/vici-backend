@@ -5,10 +5,10 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 4
-* **Active Day:** Day 19 COMPLETE. Day 20 next — Railway Deploy + AWS IaC.
-* **Current Task:** Analytics module DONE. Agentic skill matching fixed (richer embeddings + threshold).
+* **Active Day:** Agentic Rebuild COMPLETE (2026-03-06). Railway Deploy next.
+* **Current Task:** Agentic system rebuilt from scratch — openclaw-aligned architecture.
 * **Blockers/Errors:** None.
-* **Last Updated:** 2026-03-03
+* **Last Updated:** 2026-03-06
 
 ## **✅ Completed Milestones**
 
@@ -118,6 +118,20 @@
   * [x] `/health` endpoint confirmed working for Railway + AWS ALB.
   * [x] Agentic skill matching fixed: `example_queries` field added to `SeedSkillInput` — richer embeddings include example task phrases (e.g. "Analyse experiment CSV results" → final_score=0.549, FULL_EXECUTE). FULL_EXECUTE threshold lowered 0.6→0.43. `SandboxService.findSkills()` wired as discovery fallback in `SkillRegistryService`. Seed endpoint now force-reseeds (DELETE built-in + reinsert).
   * [x] Test results: 50 pass, 0 fail, 3 skip. CSV/PDF/Excel tasks reach FULL_EXECUTE with correct permissions.
+
+* [x] **Agentic System Rebuild — openclaw-aligned** (2026-03-06)
+  * [x] Migration `20260306000025_agent_sessions.sql`: drops `skill_registry`, creates `tool_registry` (pgvector HNSW, `match_tools()` RPC, `record_tool_used()` quality metrics), `agent_sessions` (persistent loop state with messages/tool_call_history/artifacts/pending_approval), extends `agentic_permissions` (web_search, file_access, task_write, calendar flags).
+  * [x] **Tool types**: `AgentTool` interface (openclaw shape), `AgentToolResult`, `toAnthropicTools()` helper.
+  * [x] **@AgentToolProvider decorator**: WeakMap-based metadata (openclaw's pluginToolMeta pattern). NestJS `DiscoveryService` auto-discovers all decorated providers.
+  * [x] **Tool Pipeline** (5 wrappers, same order as openclaw): `wrapToolParamNormalization` → `wrapToolWithPermissionGuard` → `wrapToolWithGuardrail` (non-reversible suspension) → `wrapToolWithBeforeCallHook` (SHA256 loop detection, sliding window 30, threshold 5) → `wrapToolWithResultTruncation` (8K chars/block) → `wrapToolWithAbortSignal`. 3-layer policy pipeline.
+  * [x] **21 tools discovered**: file_read, file_write, file_list, web_search, web_fetch, execute_code, memory_recall, memory_store, create_document, draft_email, send_email, pdf_extract, image_analyze, task_list, goal_context, user_profile, mark_task_complete, spawn_subtask, request_user_clarification, search_tools, use_tool.
+  * [x] **AgentRunnerService**: core loop (25 max turns, context window guard 180K chars, summarize at 130K, per-turn DB persistence).
+  * [x] **AgentStateService**: CRUD for `agent_sessions`.
+  * [x] **Deleted**: `skill-registry.service.ts`, `proactive.service.ts`.
+  * [x] **New endpoints**: POST /agentic/run, GET /agentic/sessions, GET /agentic/sessions/:id, POST /agentic/sessions/:id/approve, POST /agentic/sessions/:id/reject, GET /agentic/tools, POST /agentic/tools/search, POST /agentic/tools/seed.
+  * [x] **WebSocket**: new `emitToAgent()` method, `agent:{userId}` room, 7 new event types.
+  * [x] **ANTHROPIC_CHAT_MODEL**: switched to `claude-sonnet-4-5` (was Haiku for testing).
+  * [x] Smoke tested: 21 tools seeded, agent ran 3 turns (goal_context → create_document → complete), 10,797 tokens.
 
 ## **🏗️ Architecture Matrix**
 
