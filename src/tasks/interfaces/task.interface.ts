@@ -8,7 +8,14 @@ export type EnergyLevel = 'low' | 'medium' | 'high';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening' | 'night';
 
-export type HabitSource = 'manual' | 'apple_health' | 'github' | 'strava' | 'garmin' | 'fitbit' | 'other';
+export type HabitSource =
+  | 'manual'
+  | 'apple_health'
+  | 'github'
+  | 'strava'
+  | 'garmin'
+  | 'fitbit'
+  | 'other';
 
 // ── Recurrence Rule ───────────────────────────────────────────────────────────
 
@@ -32,8 +39,8 @@ export interface TaskRow {
   priority: number;
   title: string;
   description: string | null;
-  week_start: string | null;       // ISO date string
-  due_at: string | null;           // ISO timestamp
+  week_start: string | null; // ISO date string
+  due_at: string | null; // ISO timestamp
   start_at: string | null;
   expected_duration_minutes: number | null;
   energy_level_required: EnergyLevel | null;
@@ -41,8 +48,8 @@ export interface TaskRow {
   recurrence_rule: RecurrenceRule | null;
   recurrence_ends_at: string | null;
   /** Actual booked calendar slot (optional — null means "do it when you get time") */
-  scheduled_at: string | null;       // ISO timestamp e.g. "2026-03-03T14:00:00Z"
-  scheduled_end_at: string | null;   // ISO timestamp e.g. "2026-03-03T15:30:00Z"
+  scheduled_at: string | null; // ISO timestamp e.g. "2026-03-03T14:00:00Z"
+  scheduled_end_at: string | null; // ISO timestamp e.g. "2026-03-03T15:30:00Z"
   auto_verify_enabled: boolean;
   integration_source: string | null;
   integration_config: Record<string, unknown> | null;
@@ -57,7 +64,7 @@ export interface HabitLogRow {
   log_id: string;
   task_id: string;
   user_id: string;
-  logged_date: string;   // ISO date
+  logged_date: string; // ISO date
   logged_at: string;
   value: number | null;
   unit: string | null;

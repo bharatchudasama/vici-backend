@@ -9,7 +9,10 @@ export class MetaTool {
   getTools(): AgentTool[] {
     return [
       tagTool(this.spawnSubtaskTool(), { category: 'meta', optional: false }),
-      tagTool(this.requestClarificationTool(), { category: 'meta', optional: false }),
+      tagTool(this.requestClarificationTool(), {
+        category: 'meta',
+        optional: false,
+      }),
     ];
   }
 
@@ -22,7 +25,10 @@ export class MetaTool {
       inputSchema: {
         type: 'object',
         properties: {
-          task: { type: 'string', description: 'Description of the sub-task to execute' },
+          task: {
+            type: 'string',
+            description: 'Description of the sub-task to execute',
+          },
           priority: {
             type: 'string',
             enum: ['low', 'normal', 'high'],
@@ -31,12 +37,17 @@ export class MetaTool {
         },
         required: ['task'],
       },
-      riskTier: 2,  // triggers guardrail
+      riskTier: 2, // triggers guardrail
       async execute(_toolCallId, params) {
         // This will not be reached in normal flow — guardrail intercepts
         // But if called after explicit approval:
         return {
-          content: [{ type: 'text' as const, text: `Sub-task queued: "${params['task'] as string}"` }],
+          content: [
+            {
+              type: 'text' as const,
+              text: `Sub-task queued: "${params['task'] as string}"`,
+            },
+          ],
         };
       },
     };
@@ -51,7 +62,10 @@ export class MetaTool {
       inputSchema: {
         type: 'object',
         properties: {
-          question: { type: 'string', description: 'The question to ask the user' },
+          question: {
+            type: 'string',
+            description: 'The question to ask the user',
+          },
           options: {
             type: 'array',
             items: { type: 'string' },
@@ -60,7 +74,7 @@ export class MetaTool {
         },
         required: ['question'],
       },
-      riskTier: 2,  // triggers guardrail — user must reply
+      riskTier: 2, // triggers guardrail — user must reply
       async execute(_toolCallId, params) {
         // Guardrail intercepts before this executes
         return errorResult(

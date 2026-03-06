@@ -33,7 +33,9 @@ export class SupabaseAuthGuard implements CanActivate {
 
     const authHeader = request.headers['authorization'];
     if (!authHeader?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing or invalid Authorization header');
+      throw new UnauthorizedException(
+        'Missing or invalid Authorization header',
+      );
     }
 
     const token = authHeader.slice(7);
@@ -45,7 +47,9 @@ export class SupabaseAuthGuard implements CanActivate {
     } = await this.supabase.admin.auth.getUser(token);
 
     if (authError || !authUser) {
-      this.logger.warn(`JWT validation failed: ${authError?.message ?? 'no user'}`);
+      this.logger.warn(
+        `JWT validation failed: ${authError?.message ?? 'no user'}`,
+      );
       throw new UnauthorizedException('Invalid or expired token');
     }
 

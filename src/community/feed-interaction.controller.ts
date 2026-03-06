@@ -12,7 +12,10 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { FeedInteractionService } from './feed-interaction.service.js';
-import { ReactToPostDto, CreateCommentDto } from './dto/feed-interaction.dto.js';
+import {
+  ReactToPostDto,
+  CreateCommentDto,
+} from './dto/feed-interaction.dto.js';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
@@ -20,7 +23,9 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
 @Controller()
 @UseGuards(SupabaseAuthGuard)
 export class FeedInteractionController {
-  constructor(private readonly feedInteractionService: FeedInteractionService) {}
+  constructor(
+    private readonly feedInteractionService: FeedInteractionService,
+  ) {}
 
   @Post('posts/:id/react')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -48,8 +53,15 @@ export class FeedInteractionController {
     @Query('limit') limit?: string,
   ) {
     const cursorDate = cursor ? new Date(cursor) : undefined;
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    return this.feedInteractionService.getComments(postId, cursorDate, pageLimit);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '20', 10) || 20, 1),
+      100,
+    );
+    return this.feedInteractionService.getComments(
+      postId,
+      cursorDate,
+      pageLimit,
+    );
   }
 
   @Post('posts/:id/comments')
@@ -58,7 +70,12 @@ export class FeedInteractionController {
     @Param('id', ParseUUIDPipe) postId: string,
     @Body() dto: CreateCommentDto,
   ) {
-    return this.feedInteractionService.addComment(user.id, postId, dto.content, dto.parent_id);
+    return this.feedInteractionService.addComment(
+      user.id,
+      postId,
+      dto.content,
+      dto.parent_id,
+    );
   }
 
   @Delete('posts/:id/comments/:commentId')

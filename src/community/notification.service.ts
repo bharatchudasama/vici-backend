@@ -1,6 +1,9 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
-import type { NotificationRow, NotificationType } from './interfaces/notification.interface.js';
+import type {
+  NotificationRow,
+  NotificationType,
+} from './interfaces/notification.interface.js';
 
 @Injectable()
 export class NotificationService {
@@ -24,7 +27,9 @@ export class NotificationService {
       .insert({ user_id: userId, type, title, body, data });
 
     if (error) {
-      this.logger.error(`Failed to create notification for ${userId}: ${error.message}`);
+      this.logger.error(
+        `Failed to create notification for ${userId}: ${error.message}`,
+      );
     }
   }
 
@@ -62,7 +67,9 @@ export class NotificationService {
       .eq('user_id', userId);
 
     if (error) {
-      throw new NotFoundException(`Notification not found or not owned by user`);
+      throw new NotFoundException(
+        `Notification not found or not owned by user`,
+      );
     }
   }
 
@@ -86,7 +93,9 @@ export class NotificationService {
       .eq('read', false);
 
     if (error) {
-      this.logger.error(`getUnreadCount failed for ${userId}: ${error.message}`);
+      this.logger.error(
+        `getUnreadCount failed for ${userId}: ${error.message}`,
+      );
       return 0;
     }
 

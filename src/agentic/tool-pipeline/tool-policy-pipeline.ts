@@ -3,10 +3,7 @@ import type { AgenticPermissions } from '../interfaces/agentic.interface.js';
 import { getToolMeta } from '../tools/agent-tool.decorator.js';
 
 /** Internal tool names that must never be exposed to the agent */
-const GLOBAL_DISALLOW = new Set<string>([
-  'admin_tool',
-  'internal_seed',
-]);
+const GLOBAL_DISALLOW = new Set<string>(['admin_tool', 'internal_seed']);
 
 /**
  * applyToolPolicyPipeline — 3-layer filter.
@@ -26,7 +23,8 @@ export function applyToolPolicyPipeline(
 
     // Layer 2: explicit permission gate on the tool itself
     if (tool.requiresPermission) {
-      if (!isPermissionGranted(tool.requiresPermission, permissions)) return false;
+      if (!isPermissionGranted(tool.requiresPermission, permissions))
+        return false;
     }
 
     // Layer 3: optional tools (from @AgentToolProvider metadata)
@@ -39,7 +37,10 @@ export function applyToolPolicyPipeline(
   });
 }
 
-function isPermissionGranted(permission: string, perms: AgenticPermissions): boolean {
+function isPermissionGranted(
+  permission: string,
+  perms: AgenticPermissions,
+): boolean {
   const map: Record<string, boolean> = {
     email_enabled: perms.email_enabled,
     document_enabled: perms.document_enabled,

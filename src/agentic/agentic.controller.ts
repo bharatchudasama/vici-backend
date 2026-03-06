@@ -150,7 +150,8 @@ export class AgenticController {
     @Param('id') sessionId: string,
   ) {
     const session = await this.agentState.findById(sessionId);
-    if (session.user_id !== user.id) throw new NotFoundException('Session not found');
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
     return session;
   }
 
@@ -162,13 +163,21 @@ export class AgenticController {
     @Body() body: { user_notes?: string },
   ) {
     const session = await this.agentState.findById(sessionId);
-    if (session.user_id !== user.id) throw new NotFoundException('Session not found');
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
     if (session.status !== 'suspended') {
-      throw new BadRequestException(`Session is not suspended (status: ${session.status})`);
+      throw new BadRequestException(
+        `Session is not suspended (status: ${session.status})`,
+      );
     }
 
     // Resume in-process — resume() handles status transition and re-running the loop
-    void this.agentRunner.resume(sessionId, user.id, 'approved', body.user_notes);
+    void this.agentRunner.resume(
+      sessionId,
+      user.id,
+      'approved',
+      body.user_notes,
+    );
 
     return { status: 'resuming', sessionId };
   }
@@ -181,9 +190,12 @@ export class AgenticController {
     @Body() body: { reason?: string },
   ) {
     const session = await this.agentState.findById(sessionId);
-    if (session.user_id !== user.id) throw new NotFoundException('Session not found');
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
     if (session.status !== 'suspended') {
-      throw new BadRequestException(`Session is not suspended (status: ${session.status})`);
+      throw new BadRequestException(
+        `Session is not suspended (status: ${session.status})`,
+      );
     }
 
     void this.agentRunner.resume(sessionId, user.id, 'rejected', body.reason);
@@ -205,7 +217,10 @@ export class AgenticController {
     @Body() body: { query: string; limit?: number },
   ) {
     if (!body.query) throw new BadRequestException('query is required');
-    const results = await this.toolRegistry.searchTools(body.query, body.limit ?? 8);
+    const results = await this.toolRegistry.searchTools(
+      body.query,
+      body.limit ?? 8,
+    );
     return { results };
   }
 
@@ -237,7 +252,8 @@ export class AgenticController {
     return {
       status: 'processing',
       job_id: String(job.id),
-      message: 'Daily execution queued. Subscribe to real-time updates via WebSocket at /briefs.',
+      message:
+        'Daily execution queued. Subscribe to real-time updates via WebSocket at /briefs.',
       subscribe_hint: `emit('subscribe', { userId: '${user.id}' }) on namespace /briefs`,
     };
   }
@@ -278,7 +294,8 @@ export class AgenticController {
   ) {
     const task = await this.agenticService.findById(agenticTaskId);
 
-    if (task.user_id !== user.id) throw new NotFoundException('Agentic task not found');
+    if (task.user_id !== user.id)
+      throw new NotFoundException('Agentic task not found');
 
     if (task.status !== 'awaiting_approval') {
       throw new BadRequestException(
@@ -286,12 +303,15 @@ export class AgenticController {
       );
     }
 
-    const output = task.final_output as unknown as AgenticStructuredOutput | null;
+    const output =
+      task.final_output as unknown as AgenticStructuredOutput | null;
 
     if (output?.output_type === 'email') {
-      const emailOutput = output as AgenticEmailOutput;
+      const emailOutput = output;
       if (!emailOutput.to || !emailOutput.subject) {
-        throw new BadRequestException('Email output is missing required fields (to, subject)');
+        throw new BadRequestException(
+          'Email output is missing required fields (to, subject)',
+        );
       }
       await this.emailService.sendEmail({
         to: emailOutput.to,
@@ -307,7 +327,7 @@ export class AgenticController {
     }
 
     if (output?.output_type === 'file') {
-      const fileOutput = output as AgenticFileOutput;
+      const fileOutput = output;
       const updated = await this.agenticService.update(agenticTaskId, {
         status: 'approved',
         approved_at: new Date(),
@@ -317,7 +337,11 @@ export class AgenticController {
           const { data } = await this.supabase.admin.storage
             .from(AGENTIC_OUTPUTS_BUCKET)
             .createSignedUrl(f.storage_path, 3600);
-          return { name: f.name, download_url: data?.signedUrl ?? null, expires_in: 3600 };
+          return {
+            name: f.name,
+            download_url: data?.signedUrl ?? null,
+            expires_in: 3600,
+          };
         }),
       );
       return { ...updated, files };
@@ -335,18 +359,24 @@ export class AgenticController {
     @CurrentUser() user: AuthUser,
   ) {
     const task = await this.agenticService.findById(agenticTaskId);
-    if (task.user_id !== user.id) throw new NotFoundException('Agentic task not found');
+    if (task.user_id !== user.id)
+      throw new NotFoundException('Agentic task not found');
 
     const output = task.final_output;
     if (output?.['output_type'] !== 'file') return { files: [] };
 
-    const storedFiles = (output['files'] as Array<{ name: string; storage_path: string }>) ?? [];
+    const storedFiles =
+      (output['files'] as Array<{ name: string; storage_path: string }>) ?? [];
     const files = await Promise.all(
       storedFiles.map(async (f) => {
         const { data } = await this.supabase.admin.storage
           .from(AGENTIC_OUTPUTS_BUCKET)
           .createSignedUrl(f.storage_path, 3600);
-        return { name: f.name, download_url: data?.signedUrl ?? null, expires_in: 3600 };
+        return {
+          name: f.name,
+          download_url: data?.signedUrl ?? null,
+          expires_in: 3600,
+        };
       }),
     );
     return { files };
@@ -369,7 +399,9 @@ export class AgenticController {
       .createSignedUploadUrl(storagePath);
 
     if (error || !data) {
-      throw new BadRequestException(`Failed to create upload URL: ${error?.message}`);
+      throw new BadRequestException(
+        `Failed to create upload URL: ${error?.message}`,
+      );
     }
 
     return { uploadUrl: data.signedUrl, storagePath, fileId: storagePath };
@@ -380,15 +412,19 @@ export class AgenticController {
     @CurrentUser() user: AuthUser,
     @Query('path') path: string,
   ) {
-    if (!path) throw new BadRequestException('path query parameter is required');
-    if (!path.startsWith(`${user.id}/`)) throw new ForbiddenException('Access denied to this file path');
+    if (!path)
+      throw new BadRequestException('path query parameter is required');
+    if (!path.startsWith(`${user.id}/`))
+      throw new ForbiddenException('Access denied to this file path');
 
     const { data, error } = await this.supabase.admin.storage
       .from(AGENTIC_OUTPUTS_BUCKET)
       .createSignedUrl(path, 3600);
 
     if (error || !data) {
-      throw new BadRequestException(`Failed to create download URL: ${error?.message}`);
+      throw new BadRequestException(
+        `Failed to create download URL: ${error?.message}`,
+      );
     }
 
     return { downloadUrl: data.signedUrl, expiresIn: 3600 };
@@ -404,20 +440,22 @@ export class AgenticController {
       .eq('user_id', user.id)
       .single();
 
-    return data ?? {
-      user_id: user.id,
-      email_enabled: false,
-      document_enabled: false,
-      research_enabled: true,
-      scheduling_enabled: false,
-      code_execution_enabled: false,
-      auto_approve: false,
-      web_search_enabled: true,
-      file_access_enabled: true,
-      task_write_enabled: true,
-      calendar_enabled: false,
-      daily_token_budget: 50000,
-    };
+    return (
+      data ?? {
+        user_id: user.id,
+        email_enabled: false,
+        document_enabled: false,
+        research_enabled: true,
+        scheduling_enabled: false,
+        code_execution_enabled: false,
+        auto_approve: false,
+        web_search_enabled: true,
+        file_access_enabled: true,
+        task_write_enabled: true,
+        calendar_enabled: false,
+        daily_token_budget: 50000,
+      }
+    );
   }
 
   @Patch('permissions')
@@ -426,10 +464,17 @@ export class AgenticController {
     @Body() body: Partial<AgenticPermissions>,
   ) {
     const allowed: Array<keyof AgenticPermissions> = [
-      'email_enabled', 'document_enabled', 'research_enabled',
-      'scheduling_enabled', 'code_execution_enabled', 'auto_approve',
-      'web_search_enabled', 'file_access_enabled', 'task_write_enabled',
-      'calendar_enabled', 'daily_token_budget',
+      'email_enabled',
+      'document_enabled',
+      'research_enabled',
+      'scheduling_enabled',
+      'code_execution_enabled',
+      'auto_approve',
+      'web_search_enabled',
+      'file_access_enabled',
+      'task_write_enabled',
+      'calendar_enabled',
+      'daily_token_budget',
     ];
 
     const patch: Record<string, unknown> = {
@@ -444,7 +489,9 @@ export class AgenticController {
     if (patch['daily_token_budget'] !== undefined) {
       const budget = patch['daily_token_budget'] as number;
       if (budget < 1000 || budget > 500000) {
-        throw new BadRequestException('daily_token_budget must be between 1000 and 500000');
+        throw new BadRequestException(
+          'daily_token_budget must be between 1000 and 500000',
+        );
       }
     }
 

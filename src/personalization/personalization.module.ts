@@ -16,7 +16,7 @@ import { SkillTrackerService } from './skill-tracker.service.js';
  */
 @Module({
   imports: [
-    LlmModule,    // Provides LlmRouterService for SKILL_LEVEL_EVAL
+    LlmModule, // Provides LlmRouterService for SKILL_LEVEL_EVAL
     MemoryModule, // Provides MemoryService for context retrieval
   ],
   providers: [SystemPromptBuilderService, SkillTrackerService],

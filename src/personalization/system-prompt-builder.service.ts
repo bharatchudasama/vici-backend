@@ -38,23 +38,25 @@ export class SystemPromptBuilderService {
     const { userId, goalId, baseSystemPrompt } = options;
 
     // ── Fetch all context sources in parallel ────────────────────────────────
-    const [profileResult, skillLevelsResult, goalResult, memoryResult] = await Promise.allSettled([
-      this.fetchProfile(userId),
-      this.fetchSkillLevels(userId),
-      goalId ? this.fetchGoalContext(userId, goalId) : Promise.resolve(''),
-      this.memory.retrieveForContext(userId, { goalId, limit: 15 }),
-    ]);
+    const [profileResult, skillLevelsResult, goalResult, memoryResult] =
+      await Promise.allSettled([
+        this.fetchProfile(userId),
+        this.fetchSkillLevels(userId),
+        goalId ? this.fetchGoalContext(userId, goalId) : Promise.resolve(''),
+        this.memory.retrieveForContext(userId, { goalId, limit: 15 }),
+      ]);
 
     const profileStr =
       profileResult.status === 'fulfilled' && profileResult.value
         ? this.formatProfile(
             profileResult.value,
-            skillLevelsResult.status === 'fulfilled' ? skillLevelsResult.value : [],
+            skillLevelsResult.status === 'fulfilled'
+              ? skillLevelsResult.value
+              : [],
           )
         : '';
 
-    const goalStr =
-      goalResult.status === 'fulfilled' ? goalResult.value : '';
+    const goalStr = goalResult.status === 'fulfilled' ? goalResult.value : '';
 
     const memFacts =
       memoryResult.status === 'fulfilled' ? memoryResult.value : [];
@@ -63,7 +65,11 @@ export class SystemPromptBuilderService {
       this.logger.warn(`Profile fetch failed: ${String(profileResult.reason)}`);
     }
 
-    const contextBlock = this.assembleContextBlock(profileStr, goalStr, memFacts);
+    const contextBlock = this.assembleContextBlock(
+      profileStr,
+      goalStr,
+      memFacts,
+    );
 
     if (!contextBlock) return baseSystemPrompt;
 
@@ -103,7 +109,10 @@ export class SystemPromptBuilderService {
     return data as UserProfileRow | null;
   }
 
-  private async fetchGoalContext(userId: string, goalId: string): Promise<string> {
+  private async fetchGoalContext(
+    userId: string,
+    goalId: string,
+  ): Promise<string> {
     const { data, error } = await this.supabase.admin
       .from('user_goals')
       .select('title, domain, subdomain, target_date')
@@ -123,7 +132,10 @@ export class SystemPromptBuilderService {
     return `ACTIVE GOAL: "${g.title}" (${g.domain}${g.subdomain ? ` / ${g.subdomain}` : ''}) — deadline ${g.target_date}`;
   }
 
-  private formatProfile(profile: UserProfileRow, skillLevels: UserSkillLevelRow[]): string {
+  private formatProfile(
+    profile: UserProfileRow,
+    skillLevels: UserSkillLevelRow[],
+  ): string {
     const lines: string[] = [
       'USER PROFILE (authoritative — these facts override any conflicting memory):',
     ];
@@ -137,7 +149,9 @@ export class SystemPromptBuilderService {
     if (skillLevels.length > 0) {
       lines.push('- Skill levels by domain:');
       for (const s of skillLevels) {
-        const label = s.subdomain ? `  ${s.domain} / ${s.subdomain}` : `  ${s.domain}`;
+        const label = s.subdomain
+          ? `  ${s.domain} / ${s.subdomain}`
+          : `  ${s.domain}`;
         lines.push(`${label}: ${s.skill_level}/100`);
       }
     }
@@ -169,7 +183,9 @@ export class SystemPromptBuilderService {
     if (profileStr) parts.push(profileStr);
     if (goalStr) parts.push(goalStr);
     if (memFacts.length > 0) {
-      parts.push(`USER MEMORY CONTEXT:\n${memFacts.map((f) => `- ${f}`).join('\n')}`);
+      parts.push(
+        `USER MEMORY CONTEXT:\n${memFacts.map((f) => `- ${f}`).join('\n')}`,
+      );
     }
 
     return parts.join('\n\n');

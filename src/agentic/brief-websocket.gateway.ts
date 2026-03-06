@@ -55,7 +55,9 @@ export class BriefWebSocketGateway {
     const agentRoom = `agent:${data.userId}`;
     void client.join(briefRoom);
     void client.join(agentRoom);
-    this.logger.log(`Client ${client.id} subscribed to ${briefRoom} and ${agentRoom}`);
+    this.logger.log(
+      `Client ${client.id} subscribed to ${briefRoom} and ${agentRoom}`,
+    );
     return { status: 'subscribed' };
   }
 

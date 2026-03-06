@@ -2,7 +2,12 @@ export interface PostRow {
   post_id: string;
   user_id: string;
   goal_id: string | null;
-  post_type: 'update' | 'milestone_share' | 'question' | 'insight' | 'goal_announcement';
+  post_type:
+    | 'update'
+    | 'milestone_share'
+    | 'question'
+    | 'insight'
+    | 'goal_announcement';
   content: string;
   domain: string | null;
   visibility: 'public' | 'cohort' | 'circle';
@@ -36,7 +41,12 @@ export interface FeedItem {
 
 export interface CreatePostDto {
   content: string;
-  post_type?: 'update' | 'milestone_share' | 'question' | 'insight' | 'goal_announcement';
+  post_type?:
+    | 'update'
+    | 'milestone_share'
+    | 'question'
+    | 'insight'
+    | 'goal_announcement';
   goal_id?: string;
   visibility?: 'public' | 'cohort' | 'circle';
   media_urls?: string[];

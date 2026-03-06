@@ -11,7 +11,9 @@ export class CodeTool {
   constructor(private readonly sandbox: SandboxService) {}
 
   getTools(): AgentTool[] {
-    return [tagTool(this.executeCodeTool(), { category: 'code', optional: true })];
+    return [
+      tagTool(this.executeCodeTool(), { category: 'code', optional: true }),
+    ];
   }
 
   private executeCodeTool(): AgentTool {
@@ -33,12 +35,14 @@ export class CodeTool {
           },
           code: {
             type: 'string',
-            description: 'Code to execute. Max 10,000 chars. No network access except Supabase signed URLs.',
+            description:
+              'Code to execute. Max 10,000 chars. No network access except Supabase signed URLs.',
           },
           input_file_paths: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Supabase storage paths of input files (user-files bucket)',
+            description:
+              'Supabase storage paths of input files (user-files bucket)',
           },
         },
         required: ['language', 'code'],
@@ -52,7 +56,8 @@ export class CodeTool {
       ) {
         const language = params['language'] as 'python' | 'node';
         const code = params['code'] as string;
-        const inputFilePaths = (params['input_file_paths'] as string[] | undefined) ?? [];
+        const inputFilePaths =
+          (params['input_file_paths'] as string[] | undefined) ?? [];
 
         try {
           const result = await sandbox.executeCode(
@@ -74,7 +79,8 @@ export class CodeTool {
             for (const f of result.output_files) {
               lines.push(`- ${f.name} (${f.size} bytes)`);
               if (f.download_url) lines.push(`  Download: ${f.download_url}`);
-              if (f.storage_path) lines.push(`  Storage path: ${f.storage_path}`);
+              if (f.storage_path)
+                lines.push(`  Storage path: ${f.storage_path}`);
             }
           }
 

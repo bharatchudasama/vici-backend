@@ -13,7 +13,11 @@ export class FeedInteractionService {
 
   constructor(private readonly supabase: SupabaseService) {}
 
-  async reactToPost(userId: string, postId: string, emoji: string): Promise<void> {
+  async reactToPost(
+    userId: string,
+    postId: string,
+    emoji: string,
+  ): Promise<void> {
     const allowed = ['like', 'fire', 'insightful', 'mindblown'];
     if (!allowed.includes(emoji)) {
       throw new ForbiddenException('Invalid emoji');
@@ -93,7 +97,12 @@ export class FeedInteractionService {
 
     const { data, error } = await this.supabase.admin
       .from('post_comments')
-      .insert({ post_id: postId, user_id: userId, content, parent_id: parentId ?? null })
+      .insert({
+        post_id: postId,
+        user_id: userId,
+        content,
+        parent_id: parentId ?? null,
+      })
       .select()
       .single();
 

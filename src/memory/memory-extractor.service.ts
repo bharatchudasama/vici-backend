@@ -85,7 +85,9 @@ export class MemoryExtractorService {
     const { skip, reason } = this.tierService.shouldSkip(content, sourceType);
     if (skip) {
       await this.updateRequest(requestId, 'skipped', { skip_reason: reason });
-      this.logger.debug(`[memory] skipped (${reason}): ${content.slice(0, 60)}`);
+      this.logger.debug(
+        `[memory] skipped (${reason}): ${content.slice(0, 60)}`,
+      );
       return;
     }
 
@@ -95,11 +97,18 @@ export class MemoryExtractorService {
       const raw = await this.llm.complete({
         taskType: LlmTaskType.MEMORY_SYNTHESIS,
         systemPrompt: MEMORY_EXTRACTION_SYSTEM,
-        userMessage: buildMemoryExtractionUserMessage(sourceType, content, eventDate),
+        userMessage: buildMemoryExtractionUserMessage(
+          sourceType,
+          content,
+          eventDate,
+        ),
         maxTokens: 512,
       });
 
-      const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const jsonStr = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       const parsed = JSON.parse(jsonStr) as ExtractedFactsResponse;
       facts = Array.isArray(parsed.facts) ? parsed.facts.slice(0, 5) : [];
     } catch (err) {
@@ -109,7 +118,9 @@ export class MemoryExtractorService {
     }
 
     if (facts.length === 0) {
-      await this.updateRequest(requestId, 'skipped', { skip_reason: 'no facts extracted' });
+      await this.updateRequest(requestId, 'skipped', {
+        skip_reason: 'no facts extracted',
+      });
       return;
     }
 
@@ -118,7 +129,9 @@ export class MemoryExtractorService {
     // core + active facts → mem0 + local shadow, writes run in parallel
 
     const storeResults = await Promise.allSettled(
-      facts.map((fact) => this.storeSingleFact(fact, userId, sourceType, goalId)),
+      facts.map((fact) =>
+        this.storeSingleFact(fact, userId, sourceType, goalId),
+      ),
     );
 
     const mem0Ids: string[] = [];
@@ -157,13 +170,15 @@ export class MemoryExtractorService {
     let mem0Id: string | null = null;
     if (resolvedTier !== 'archived') {
       try {
-        const result = await this.mem0.add(
+        const result = (await this.mem0.add(
           [{ role: 'user', content: fact.content }],
           { user_id: userId },
-        ) as Mem0AddResult;
+        )) as Mem0AddResult;
         mem0Id = result?.results?.[0]?.id ?? null;
       } catch (err) {
-        this.logger.warn(`mem0 add failed for "${fact.content}": ${String(err)}`);
+        this.logger.warn(
+          `mem0 add failed for "${fact.content}": ${String(err)}`,
+        );
         // Shadow write still proceeds
       }
     }

@@ -16,12 +16,27 @@ export class EmailService {
   private readonly resend: Resend;
   private readonly fromEmail: string;
 
+  private readonly agentEmailDomain: string;
+
   constructor(private readonly config: ConfigService) {
     const apiKey = this.config.get<string>('RESEND_API_KEY') ?? '';
     this.fromEmail =
       this.config.get<string>('RESEND_FROM_EMAIL') ??
-      'VICI <onboarding@resend.dev>';
+      'VICI <assistant@assistant.vici.to>';
+    this.agentEmailDomain =
+      this.config.get<string>('AGENT_EMAIL_DOMAIN') ?? 'assistant.vici.to';
     this.resend = new Resend(apiKey);
+  }
+
+  /** Send email from a user's personal VICI address (handle@assistant.vici.to) */
+  async sendEmailAs(
+    handle: string,
+    options: Omit<SendEmailOptions, 'from'>,
+  ): Promise<{ id: string }> {
+    return this.sendEmail({
+      ...options,
+      from: `VICI <${handle}@${this.agentEmailDomain}>`,
+    });
   }
 
   async sendEmail(options: SendEmailOptions): Promise<{ id: string }> {

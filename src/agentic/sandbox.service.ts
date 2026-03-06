@@ -82,15 +82,18 @@ export class SandboxService implements OnModuleInit {
   /** Ensure required storage buckets exist on startup. */
   async onModuleInit(): Promise<void> {
     await this.ensureBucket(AGENTIC_OUTPUTS_BUCKET, 52428800); // 50 MB — agent output files
-    await this.ensureBucket('user-files', 104857600);           // 100 MB — user input uploads
+    await this.ensureBucket('user-files', 104857600); // 100 MB — user input uploads
   }
 
-  private async ensureBucket(name: string, fileSizeLimit: number): Promise<void> {
+  private async ensureBucket(
+    name: string,
+    fileSizeLimit: number,
+  ): Promise<void> {
     try {
-      const { error } = await this.supabase.admin.storage.createBucket(
-        name,
-        { public: false, fileSizeLimit },
-      );
+      const { error } = await this.supabase.admin.storage.createBucket(name, {
+        public: false,
+        fileSizeLimit,
+      });
       if (error && !error.message.includes('already exists')) {
         this.logger.error(`Failed to create '${name}' bucket`, error.message);
       } else if (!error) {

@@ -2,7 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import type { CohortMessageRow } from '../community/interfaces/cohort.interface.js';
 import type { CircleMessageRow } from '../community/interfaces/circle.interface.js';
-import type { SendChannelMessagePayload, SendCircleMessagePayload } from './interfaces/messaging.interface.js';
+import type {
+  SendChannelMessagePayload,
+  SendCircleMessagePayload,
+} from './interfaces/messaging.interface.js';
 
 @Injectable()
 export class MessagingService {
@@ -79,7 +82,8 @@ export class MessagingService {
     if (!member) return null;
 
     const isE2ee = payload.e2ee === true;
-    const isViciRequest = !isE2ee && payload.content.toLowerCase().includes('@vici');
+    const isViciRequest =
+      !isE2ee && payload.content.toLowerCase().includes('@vici');
 
     const { data, error } = await this.supabase.admin
       .from('circle_messages')
@@ -92,7 +96,9 @@ export class MessagingService {
         nonce: payload.nonce ?? null,
         e2ee: isE2ee,
         is_vici_request: isViciRequest,
-        vici_query: isViciRequest ? payload.content.replace(/@vici/gi, '').trim() : null,
+        vici_query: isViciRequest
+          ? payload.content.replace(/@vici/gi, '').trim()
+          : null,
       })
       .select()
       .single();
@@ -113,7 +119,9 @@ export class MessagingService {
       .maybeSingle();
 
     if (!data) return 'Anonymous';
-    const doc = (data as { profile_document: Record<string, unknown> }).profile_document ?? {};
+    const doc =
+      (data as { profile_document: Record<string, unknown> })
+        .profile_document ?? {};
     return (doc['display_name'] as string) ?? 'Anonymous';
   }
 
@@ -126,12 +134,15 @@ export class MessagingService {
     const allowedEmojis = ['like', 'fire', 'insightful', 'mindblown', 'done'];
     if (!allowedEmojis.includes(emoji)) return {};
 
-    await this.supabase.admin
-      .from('message_reactions')
-      .upsert(
-        { message_id: messageId, target_type: targetType, user_id: userId, emoji },
-        { onConflict: 'message_id,user_id' },
-      );
+    await this.supabase.admin.from('message_reactions').upsert(
+      {
+        message_id: messageId,
+        target_type: targetType,
+        user_id: userId,
+        emoji,
+      },
+      { onConflict: 'message_id,user_id' },
+    );
 
     const { data } = await this.supabase.admin
       .from('message_reactions')

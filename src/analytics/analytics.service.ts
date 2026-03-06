@@ -17,12 +17,12 @@ export interface GrowthSummary {
   current_streak: number;
   skill_level: number;
   today: AnalyticsSnapshot;
-  trend_7day: number[];        // daily scores for last 7 days
+  trend_7day: number[]; // daily scores for last 7 days
   rolling_7day_avg: number;
   score_breakdown: {
-    skill_component: number;   // 0-40
-    task_component: number;    // 0-30
-    habit_component: number;   // 0-20
+    skill_component: number; // 0-40
+    task_component: number; // 0-30
+    habit_component: number; // 0-20
     milestone_component: number; // 0-10
   };
 }
@@ -46,32 +46,32 @@ export class AnalyticsService {
    * Compute today's growth snapshot, persist it, and return a full summary.
    */
   async computeAndSave(userId: string): Promise<GrowthSummary> {
-    const today = new Date().toISOString().split('T')[0]!;
+    const today = new Date().toISOString().split('T')[0];
     const snapshot = await this.buildSnapshot(userId, today);
 
-    await this.supabase.admin
-      .from('daily_analytics')
-      .upsert(
-        {
-          user_id: userId,
-          date: snapshot.date,
-          tasks_completed: snapshot.tasks_completed,
-          tasks_planned: snapshot.tasks_planned,
-          habits_logged: snapshot.habits_logged,
-          milestones_completed: snapshot.milestones_completed,
-          skill_level_snapshot: snapshot.skill_level_snapshot,
-          active_streak_days: snapshot.active_streak_days,
-          growth_score: snapshot.growth_score,
-          computed_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id,date' },
-      );
+    await this.supabase.admin.from('daily_analytics').upsert(
+      {
+        user_id: userId,
+        date: snapshot.date,
+        tasks_completed: snapshot.tasks_completed,
+        tasks_planned: snapshot.tasks_planned,
+        habits_logged: snapshot.habits_logged,
+        milestones_completed: snapshot.milestones_completed,
+        skill_level_snapshot: snapshot.skill_level_snapshot,
+        active_streak_days: snapshot.active_streak_days,
+        growth_score: snapshot.growth_score,
+        computed_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,date' },
+    );
 
     const history = await this.getHistory(userId, 7);
     const trend7day = history.map((r) => r.growth_score);
     const rolling7dayAvg =
       trend7day.length > 0
-        ? Math.round((trend7day.reduce((a, b) => a + b, 0) / trend7day.length) * 10) / 10
+        ? Math.round(
+            (trend7day.reduce((a, b) => a + b, 0) / trend7day.length) * 10,
+          ) / 10
         : 0;
 
     const breakdown = this.scoreBreakdown(snapshot);
@@ -92,7 +92,7 @@ export class AnalyticsService {
    * If no row exists yet, compute on-demand and save.
    */
   async getGrowthSummary(userId: string): Promise<GrowthSummary> {
-    const today = new Date().toISOString().split('T')[0]!;
+    const today = new Date().toISOString().split('T')[0];
 
     const { data } = await this.supabase.admin
       .from('daily_analytics')
@@ -120,7 +120,9 @@ export class AnalyticsService {
     const trend7day = history.map((r) => r.growth_score);
     const rolling7dayAvg =
       trend7day.length > 0
-        ? Math.round((trend7day.reduce((a, b) => a + b, 0) / trend7day.length) * 10) / 10
+        ? Math.round(
+            (trend7day.reduce((a, b) => a + b, 0) / trend7day.length) * 10,
+          ) / 10
         : 0;
 
     return {
@@ -140,7 +142,7 @@ export class AnalyticsService {
   async getHistory(userId: string, days = 30): Promise<AnalyticsSnapshot[]> {
     const since = new Date();
     since.setDate(since.getDate() - days);
-    const sinceStr = since.toISOString().split('T')[0]!;
+    const sinceStr = since.toISOString().split('T')[0];
 
     const { data } = await this.supabase.admin
       .from('daily_analytics')
@@ -216,7 +218,9 @@ export class AnalyticsService {
 
     const skillLevel =
       profileResult.status === 'fulfilled'
-        ? ((profileResult.value.data as Record<string, unknown> | null)?.['skill_level'] as number | undefined) ?? 10
+        ? (((profileResult.value.data as Record<string, unknown> | null)?.[
+            'skill_level'
+          ] as number | undefined) ?? 10)
         : 10;
 
     const tasksCompleted =
@@ -230,9 +234,7 @@ export class AnalyticsService {
         : 0;
 
     const habitsLogged =
-      habitsResult.status === 'fulfilled'
-        ? (habitsResult.value.count ?? 0)
-        : 0;
+      habitsResult.status === 'fulfilled' ? (habitsResult.value.count ?? 0) : 0;
 
     const milestonesCompleted =
       milestonesResult.status === 'fulfilled'
@@ -272,10 +274,14 @@ export class AnalyticsService {
     return Math.round(skill + tasks + habits + milestones);
   }
 
-  private scoreBreakdown(snapshot: AnalyticsSnapshot): GrowthSummary['score_breakdown'] {
+  private scoreBreakdown(
+    snapshot: AnalyticsSnapshot,
+  ): GrowthSummary['score_breakdown'] {
     return {
-      skill_component: Math.round((snapshot.skill_level_snapshot / 100) * 40 * 10) / 10,
-      task_component: Math.round((Math.min(snapshot.tasks_completed, 5) / 5) * 30 * 10) / 10,
+      skill_component:
+        Math.round((snapshot.skill_level_snapshot / 100) * 40 * 10) / 10,
+      task_component:
+        Math.round((Math.min(snapshot.tasks_completed, 5) / 5) * 30 * 10) / 10,
       habit_component: Math.min(snapshot.habits_logged, 10) * 2,
       milestone_component: Math.min(snapshot.milestones_completed, 1) * 10,
     };
@@ -291,7 +297,7 @@ export class AnalyticsService {
       // Look back 90 days max
       const since = new Date(date);
       since.setDate(since.getDate() - 90);
-      const sinceStr = since.toISOString().split('T')[0]!;
+      const sinceStr = since.toISOString().split('T')[0];
 
       const { data } = await this.supabase.admin
         .from('daily_analytics')
@@ -321,7 +327,7 @@ export class AnalyticsService {
       cursor.setDate(cursor.getDate() - 1);
 
       while (cursor >= since) {
-        const d = cursor.toISOString().split('T')[0]!;
+        const d = cursor.toISOString().split('T')[0];
         if (activeDates.has(d)) {
           streak++;
           cursor.setDate(cursor.getDate() - 1);

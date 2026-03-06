@@ -4,8 +4,8 @@ import { SupabaseService } from '../supabase/supabase.service.js';
 import type { RouteDecision } from './interfaces/agentic.interface.js';
 
 // Thresholds
-const BUILTIN_THRESHOLD = 0.70;   // > 0.70 → use builtin/registry tool directly
-const DISCOVERY_THRESHOLD = 0.40; // 0.40–0.70 → run discovery engine
+const BUILTIN_THRESHOLD = 0.7; // > 0.70 → use builtin/registry tool directly
+const DISCOVERY_THRESHOLD = 0.4; // 0.40–0.70 → run discovery engine
 // < 0.40 → fallback_llm
 
 @Injectable()
@@ -37,37 +37,53 @@ export class CapabilityRouterService {
     try {
       embedding = await this.llm.embed(`${capability} ${taskContext}`);
     } catch (err) {
-      this.logger.warn(`[CapabilityRouter] embed failed: ${(err as Error).message}`);
+      this.logger.warn(
+        `[CapabilityRouter] embed failed: ${(err as Error).message}`,
+      );
       return { type: 'fallback_llm', reason: 'Embedding unavailable' };
     }
 
     // Step 2: Check capability_wins cache first (fastest path)
     const cachedWin = await this.searchCapabilityWins(embedding, capability);
     if (cachedWin) {
-      this.logger.debug(`[CapabilityRouter] cache hit: ${cachedWin.tool_name} (${cachedWin.similarity.toFixed(3)})`);
-      return { type: 'builtin', tool_name: cachedWin.tool_name, confidence: cachedWin.similarity };
+      this.logger.debug(
+        `[CapabilityRouter] cache hit: ${cachedWin.tool_name} (${cachedWin.similarity.toFixed(3)})`,
+      );
+      return {
+        type: 'builtin',
+        tool_name: cachedWin.tool_name,
+        confidence: cachedWin.similarity,
+      };
     }
 
     // Step 3: Search tool_registry
     const registryMatch = await this.searchToolRegistry(embedding);
     if (registryMatch) {
       if (registryMatch.final_score >= BUILTIN_THRESHOLD) {
-        this.logger.debug(`[CapabilityRouter] registry: ${registryMatch.tool_name} (${registryMatch.final_score.toFixed(3)})`);
+        this.logger.debug(
+          `[CapabilityRouter] registry: ${registryMatch.tool_name} (${registryMatch.final_score.toFixed(3)})`,
+        );
         return {
-          type: registryMatch.execution_type === 'builtin' ? 'builtin' : 'registry',
+          type:
+            registryMatch.execution_type === 'builtin' ? 'builtin' : 'registry',
           tool_name: registryMatch.tool_name,
           confidence: registryMatch.final_score,
         };
       }
 
       if (registryMatch.final_score >= DISCOVERY_THRESHOLD) {
-        this.logger.debug(`[CapabilityRouter] below threshold (${registryMatch.final_score.toFixed(3)}) → discovery`);
+        this.logger.debug(
+          `[CapabilityRouter] below threshold (${registryMatch.final_score.toFixed(3)}) → discovery`,
+        );
         return { type: 'discovery', query: capability };
       }
     }
 
     this.logger.debug(`[CapabilityRouter] no match → fallback_llm`);
-    return { type: 'fallback_llm', reason: `No tool found for: "${capability}"` };
+    return {
+      type: 'fallback_llm',
+      reason: `No tool found for: "${capability}"`,
+    };
   }
 
   /** Record a successful capability→tool resolution to the wins cache */
@@ -88,7 +104,9 @@ export class CapabilityRouterService {
         probe_output: probeOutput?.slice(0, 500) ?? null,
       });
     } catch (err) {
-      this.logger.warn(`[CapabilityRouter] recordWin failed: ${(err as Error).message}`);
+      this.logger.warn(
+        `[CapabilityRouter] recordWin failed: ${(err as Error).message}`,
+      );
     }
   }
 
@@ -97,24 +115,29 @@ export class CapabilityRouterService {
     _capability: string,
   ): Promise<{ tool_name: string; similarity: number } | null> {
     try {
-      const { data, error } = await this.supabase.admin.rpc('match_capability_wins', {
-        query_embedding: JSON.stringify(embedding),
-        match_count: 1,
-        threshold: BUILTIN_THRESHOLD,
-      });
+      const { data, error } = await this.supabase.admin.rpc(
+        'match_capability_wins',
+        {
+          query_embedding: JSON.stringify(embedding),
+          match_count: 1,
+          threshold: BUILTIN_THRESHOLD,
+        },
+      );
 
       if (error || !data || (data as unknown[]).length === 0) return null;
 
-      const row = (data as Array<{ tool_name: string; similarity: number }>)[0]!;
+      const row = (data as Array<{ tool_name: string; similarity: number }>)[0];
       return row;
     } catch {
       return null;
     }
   }
 
-  private async searchToolRegistry(
-    embedding: number[],
-  ): Promise<{ tool_name: string; final_score: number; execution_type: string } | null> {
+  private async searchToolRegistry(embedding: number[]): Promise<{
+    tool_name: string;
+    final_score: number;
+    execution_type: string;
+  } | null> {
     try {
       const { data, error } = await this.supabase.admin.rpc('match_tools', {
         query_embedding: JSON.stringify(embedding),
@@ -124,11 +147,13 @@ export class CapabilityRouterService {
 
       if (error || !data || (data as unknown[]).length === 0) return null;
 
-      const row = (data as Array<{
-        tool_name: string;
-        final_score: number;
-        execution_type: string;
-      }>)[0]!;
+      const row = (
+        data as Array<{
+          tool_name: string;
+          final_score: number;
+          execution_type: string;
+        }>
+      )[0];
       return row;
     } catch {
       return null;

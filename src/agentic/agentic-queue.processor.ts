@@ -35,7 +35,9 @@ export class AgenticQueueProcessor {
   @Process('agent-run')
   async handleAgentRun(job: Bull.Job<AgentRunJobData>): Promise<void> {
     const { sessionId, userId, task } = job.data;
-    this.logger.log(`[agent-run] job=${job.id} session=${sessionId} user=${userId}`);
+    this.logger.log(
+      `[agent-run] job=${job.id} session=${sessionId} user=${userId}`,
+    );
 
     // Emit start event
     this.wsGateway.emitToAgent(userId, {
@@ -95,7 +97,9 @@ export class AgenticQueueProcessor {
         });
       } else if (result.status === 'suspended') {
         // approval_required already emitted by onSuspended callback
-        this.logger.log(`[agent-run] session=${sessionId} suspended for approval`);
+        this.logger.log(
+          `[agent-run] session=${sessionId} suspended for approval`,
+        );
       } else {
         this.wsGateway.emitToAgent(userId, {
           type: 'agent_failed',
@@ -104,7 +108,9 @@ export class AgenticQueueProcessor {
         });
       }
 
-      this.logger.log(`[agent-run] completed session=${sessionId} status=${result.status}`);
+      this.logger.log(
+        `[agent-run] completed session=${sessionId} status=${result.status}`,
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       this.logger.error(`[agent-run] job=${job.id} failed: ${message}`);
@@ -167,17 +173,20 @@ export class AgenticQueueProcessor {
 
       // Save brief to daily_briefs table
       const today = new Date().toISOString().split('T')[0];
-      await this.supabase.admin.from('daily_briefs').upsert({
-        user_id: userId,
-        brief_date: today,
-        brief_data: {
-          date: today,
-          summary: result.finalText ?? 'Brief generated',
-          artifacts: result.artifacts,
-          tokens_used: result.totalTokensUsed,
-          turns: result.turnsUsed,
+      await this.supabase.admin.from('daily_briefs').upsert(
+        {
+          user_id: userId,
+          brief_date: today,
+          brief_data: {
+            date: today,
+            summary: result.finalText ?? 'Brief generated',
+            artifacts: result.artifacts,
+            tokens_used: result.totalTokensUsed,
+            turns: result.turnsUsed,
+          },
         },
-      }, { onConflict: 'user_id,brief_date' });
+        { onConflict: 'user_id,brief_date' },
+      );
 
       this.wsGateway.emitToBrief(userId, {
         type: 'execution_completed',
@@ -190,7 +199,10 @@ export class AgenticQueueProcessor {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       this.logger.error(`[daily-execution] job=${job.id} failed: ${message}`);
-      this.wsGateway.emitToBrief(userId, { type: 'execution_failed', error: message });
+      this.wsGateway.emitToBrief(userId, {
+        type: 'execution_failed',
+        error: message,
+      });
       throw err;
     }
   }

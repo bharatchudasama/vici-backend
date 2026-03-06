@@ -5,9 +5,9 @@
 ## **📍 Current Execution State**
 
 * **Active Sprint:** Sprint 4
-* **Active Day:** Agentic Rebuild COMPLETE (2026-03-06). Railway Deploy next.
-* **Current Task:** Agentic system rebuilt from scratch — openclaw-aligned architecture.
-* **Blockers/Errors:** None.
+* **Active Day:** Day 20 pending. All code COMPLETE (2026-03-06). Railway deploy is the final step.
+* **Current Task:** Deploy to Railway + generate AWS ECS Terraform (VPC, ALB, ECR). See plan.md Day 20.
+* **Blockers/Errors:** None. `tsc --noEmit` → 0 errors.
 * **Last Updated:** 2026-03-06
 
 ## **✅ Completed Milestones**
@@ -130,7 +130,7 @@
   * [x] **Deleted**: `skill-registry.service.ts`, `proactive.service.ts`.
   * [x] **New endpoints**: POST /agentic/run, GET /agentic/sessions, GET /agentic/sessions/:id, POST /agentic/sessions/:id/approve, POST /agentic/sessions/:id/reject, GET /agentic/tools, POST /agentic/tools/search, POST /agentic/tools/seed.
   * [x] **WebSocket**: new `emitToAgent()` method, `agent:{userId}` room, 7 new event types.
-  * [x] **ANTHROPIC_CHAT_MODEL**: switched to `claude-sonnet-4-5` (was Haiku for testing).
+  * [x] **ANTHROPIC_CHAT_MODEL**: `claude-haiku-4-5-20251001` (Tier 3 + agentic when AGENTIC_PROVIDER='anthropic'). **AGENTIC_PROVIDER** is `'openai'` so gpt-4o-mini runs the agent loop in production.
   * [x] Smoke tested: 21 tools seeded, agent ran 3 turns (goal_context → create_document → complete), 10,797 tokens.
 
 ## **🏗️ Architecture Matrix**
@@ -285,8 +285,14 @@ LAMBDA_DISCOVERY_ARN=arn:aws:lambda:ap-south-1:<account-id>:function:vici-discov
 * [x] E2EE stubs: user_keys, encrypted_content/nonce on circle_messages, vici_* columns (`20260228000018_e2ee_stubs.sql`)
 * [x] Feed interactions: post_reactions, post_comments, message_reactions + triggers (`20260228000019_feed_interactions.sql`)
 * [x] tasks, habit_logs, task_handoffs + task_id FK on scheduled_blocks (`20260228000021_tasks_habits.sql`)
-* [ ] agentic_tasks, agentic_permissions
-* [ ] daily_analytics
+* [x] post_media — media_type, storage_path, thumbnail_path on posts (`20260228000020_post_media.sql`)
+* [x] tasks schedule columns — start_at, recurrence_rule on tasks (`20260228000022_tasks_add_schedule.sql`)
+* [x] activity_level_cache similarity threshold update to 0.76 (`20260223000013_update_similarity_threshold.sql`, `20260223000014_update_similarity_threshold_076.sql`)
+* [x] skill_registry (OLD), agentic_tasks, agentic_permissions, daily_briefs + SQL helpers (`20260301000022_agentic.sql`)
+* [x] daily_analytics, growth_trend view, RLS (`20260303000023_analytics.sql`)
+* [x] agentic_tasks CHECK constraint — adds `'sent'` status (`20260303000024_agentic_sent_status.sql`)
+* [x] tool_registry (replaces skill_registry), agent_sessions, extends agentic_permissions + match_tools() RPC (`20260306000025_agent_sessions.sql`)
+* [x] task_graph_nodes, capability_wins, capability_playbooks, audit_events + match_playbooks() RPC (`20260306000026_agent_planning.sql`)
 
 ## **🔌 API Routing Table**
 

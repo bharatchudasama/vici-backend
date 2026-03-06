@@ -1,11 +1,14 @@
 import * as crypto from 'crypto';
 import type { AgentTool, AgentToolResult } from '../tools/agent-tool.types.js';
-import type { AgentContext, ToolCallHistoryEntry } from '../interfaces/agentic.interface.js';
+import type {
+  AgentContext,
+  ToolCallHistoryEntry,
+} from '../interfaces/agentic.interface.js';
 import { errorResult } from '../tools/agent-tool.types.js';
 
 /** SHA256 loop detection — sliding window of last N call hashes */
 const LOOP_WINDOW_SIZE = 30;
-const LOOP_THRESHOLD = 3;  // same semantic hash appearing ≥3 times in window = loop
+const LOOP_THRESHOLD = 3; // same semantic hash appearing ≥3 times in window = loop
 
 export interface LoopDetector {
   history: ToolCallHistoryEntry[];
@@ -50,9 +53,9 @@ export function wrapToolWithBeforeCallHook(
       if (isLooping) {
         return errorResult(
           `Loop detected: "${tool.name}" has been called with the same parameters ` +
-          `${LOOP_THRESHOLD}+ times. Stop calling this tool. ` +
-          `Consolidate what you have gathered and use create_document to save findings as an artifact, ` +
-          `or use draft_email to prepare a communication. Do not call "${tool.name}" again.`,
+            `${LOOP_THRESHOLD}+ times. Stop calling this tool. ` +
+            `Consolidate what you have gathered and use create_document to save findings as an artifact, ` +
+            `or use draft_email to prepare a communication. Do not call "${tool.name}" again.`,
         );
       }
 
@@ -75,7 +78,9 @@ export function wrapToolWithBeforeCallHook(
 }
 
 /** Build a LoopDetector backed by a mutable history array (stored in session). */
-export function createLoopDetector(history: ToolCallHistoryEntry[]): LoopDetector {
+export function createLoopDetector(
+  history: ToolCallHistoryEntry[],
+): LoopDetector {
   return {
     history,
     check(toolName: string, params: Record<string, unknown>): boolean {
@@ -94,7 +99,9 @@ export function createLoopDetector(history: ToolCallHistoryEntry[]): LoopDetecto
       };
       const cap = TOOL_TOTAL_CAP[toolName];
       if (cap !== undefined) {
-        const totalCount = history.filter((e) => e.tool_name === toolName).length;
+        const totalCount = history.filter(
+          (e) => e.tool_name === toolName,
+        ).length;
         if (totalCount >= cap) return true;
       }
 
@@ -102,7 +109,11 @@ export function createLoopDetector(history: ToolCallHistoryEntry[]): LoopDetecto
     },
     record(toolName: string, params: Record<string, unknown>): void {
       const hash = hashCall(toolName, params);
-      history.push({ hash, tool_name: toolName, timestamp: new Date().toISOString() });
+      history.push({
+        hash,
+        tool_name: toolName,
+        timestamp: new Date().toISOString(),
+      });
       // Keep sliding window trimmed
       if (history.length > LOOP_WINDOW_SIZE * 2) {
         history.splice(0, history.length - LOOP_WINDOW_SIZE);

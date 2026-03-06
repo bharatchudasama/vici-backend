@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { EmailService } from '../../../email/email.service.js';
 import { AgentToolProvider, tagTool } from '../agent-tool.decorator.js';
-import { artifactResult, textResult, errorResult } from '../agent-tool.types.js';
+import {
+  artifactResult,
+  textResult,
+  errorResult,
+} from '../agent-tool.types.js';
 import type { AgentTool } from '../agent-tool.types.js';
-import type { AgentArtifact, AgentContext } from '../../interfaces/agentic.interface.js';
+import type {
+  AgentArtifact,
+  AgentContext,
+} from '../../interfaces/agentic.interface.js';
 import { randomUUID } from 'crypto';
 
 @Injectable()
@@ -13,8 +20,14 @@ export class CommunicationTool {
 
   getTools(): AgentTool[] {
     return [
-      tagTool(this.draftEmailTool(), { category: 'communication', optional: true }),
-      tagTool(this.sendEmailTool(), { category: 'communication', optional: true }),
+      tagTool(this.draftEmailTool(), {
+        category: 'communication',
+        optional: true,
+      }),
+      tagTool(this.sendEmailTool(), {
+        category: 'communication',
+        optional: true,
+      }),
     ];
   }
 
@@ -29,7 +42,10 @@ export class CommunicationTool {
         properties: {
           to: { type: 'string', description: 'Recipient email address' },
           subject: { type: 'string', description: 'Email subject line' },
-          body: { type: 'string', description: 'Email body (plain text or markdown)' },
+          body: {
+            type: 'string',
+            description: 'Email body (plain text or markdown)',
+          },
           tone: {
             type: 'string',
             enum: ['professional', 'friendly', 'formal', 'casual'],
@@ -75,25 +91,41 @@ export class CommunicationTool {
           to: { type: 'string', description: 'Recipient email address' },
           subject: { type: 'string', description: 'Email subject line' },
           body_text: { type: 'string', description: 'Plain text email body' },
-          body_html: { type: 'string', description: 'HTML email body (optional)' },
+          body_html: {
+            type: 'string',
+            description: 'HTML email body (optional)',
+          },
         },
         required: ['to', 'subject', 'body_text'],
       },
-      riskTier: 2,  // triggers guardrail → suspension
+      riskTier: 2, // triggers guardrail → suspension
       requiresPermission: 'email_enabled',
       async execute(
         _toolCallId: string,
         params: Record<string, unknown>,
-        _context: AgentContext,
+        context: AgentContext,
       ) {
         try {
-          await emailService.sendEmail({
+          const emailOptions = {
             to: params['to'] as string,
             subject: params['subject'] as string,
             text: params['body_text'] as string,
             html: params['body_html'] as string | undefined,
-          });
-          return textResult(`Email sent to ${params['to'] as string}: "${params['subject'] as string}"`);
+          };
+          if (context.agentEmailHandle) {
+            await emailService.sendEmailAs(
+              context.agentEmailHandle,
+              emailOptions,
+            );
+          } else {
+            await emailService.sendEmail(emailOptions);
+          }
+          const fromAddr = context.agentEmailHandle
+            ? `${context.agentEmailHandle}@assistant.vici.to`
+            : 'assistant@assistant.vici.to';
+          return textResult(
+            `Email sent from ${fromAddr} to ${params['to'] as string}: "${params['subject'] as string}"`,
+          );
         } catch (err) {
           return errorResult(`send_email failed: ${(err as Error).message}`);
         }

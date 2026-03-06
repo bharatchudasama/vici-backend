@@ -9,11 +9,11 @@ import { CommunityModule } from '../community/community.module.js';
 
 @Module({
   imports: [
-    LlmModule,              // Provides LlmRouterService
-    AuthModule,             // Provides SupabaseAuthGuard
-    MemoryModule,           // Provides MemoryService for post-breakdown extraction
-    PersonalizationModule,  // Provides SkillTrackerService + SystemPromptBuilderService
-    CommunityModule,        // Provides MatchProfileBuilderService + FeedService
+    LlmModule, // Provides LlmRouterService
+    AuthModule, // Provides SupabaseAuthGuard
+    MemoryModule, // Provides MemoryService for post-breakdown extraction
+    PersonalizationModule, // Provides SkillTrackerService + SystemPromptBuilderService
+    CommunityModule, // Provides MatchProfileBuilderService + FeedService
   ],
   controllers: [GoalsController],
   providers: [GoalsService],

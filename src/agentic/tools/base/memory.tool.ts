@@ -21,15 +21,20 @@ export class MemoryTool {
     const memory = this.memory;
     return {
       name: 'memory_recall',
-      description: "Retrieve relevant facts from the user's long-term memory. Call before starting complex tasks.",
+      description:
+        "Retrieve relevant facts from the user's long-term memory. Call before starting complex tasks.",
       inputSchema: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'What to search for in memory (e.g., "user preferences", "goal details", "past decisions")',
+            description:
+              'What to search for in memory (e.g., "user preferences", "goal details", "past decisions")',
           },
-          limit: { type: 'number', description: 'Max facts to return (default: 10)' },
+          limit: {
+            type: 'number',
+            description: 'Max facts to return (default: 10)',
+          },
         },
         required: ['query'],
       },
@@ -49,7 +54,9 @@ export class MemoryTool {
             return textResult('No relevant memories found for this query.');
           }
 
-          return textResult(`Memory facts:\n${facts.map((f, i) => `${i + 1}. ${f}`).join('\n')}`);
+          return textResult(
+            `Memory facts:\n${facts.map((f, i) => `${i + 1}. ${f}`).join('\n')}`,
+          );
         } catch (err) {
           return errorResult(`memory_recall failed: ${(err as Error).message}`);
         }
@@ -61,7 +68,8 @@ export class MemoryTool {
     const memory = this.memory;
     return {
       name: 'memory_store',
-      description: "Store an important new fact about the user or their goals in long-term memory.",
+      description:
+        'Store an important new fact about the user or their goals in long-term memory.',
       inputSchema: {
         type: 'object',
         properties: {

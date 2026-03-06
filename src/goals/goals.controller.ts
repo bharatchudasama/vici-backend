@@ -70,14 +70,19 @@ export class GoalsController {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
-    let createdGoal: { id: string; title: string; domain: string } | null = null;
+    let createdGoal: { id: string; title: string; domain: string } | null =
+      null;
     let breakdown_done = false;
 
     try {
       for await (const event of this.goalsService.createAndStream(user, dto)) {
         send(event);
         if (event['type'] === 'goal_created' && event['goal']) {
-          createdGoal = event['goal'] as { id: string; title: string; domain: string };
+          createdGoal = event['goal'] as {
+            id: string;
+            title: string;
+            domain: string;
+          };
         }
         if (event['type'] === 'done') breakdown_done = true;
       }
@@ -89,7 +94,9 @@ export class GoalsController {
     // After breakdown: suggest cohorts matching the goal's domain (pure SQL, fast)
     if (createdGoal?.domain) {
       try {
-        const suggestedCohorts = await this.cohortService.suggestForGoal(createdGoal.domain);
+        const suggestedCohorts = await this.cohortService.suggestForGoal(
+          createdGoal.domain,
+        );
         if (suggestedCohorts.length > 0) {
           send({ type: 'cohort_suggestions', cohorts: suggestedCohorts });
         }
@@ -104,9 +111,13 @@ export class GoalsController {
     if (createdGoal && breakdown_done) {
       const goal = createdGoal;
       setImmediate(() => {
-        void this.matchProfileBuilder.rebuildProfile(user.id).catch((err: unknown) => {
-          this.logger.error(`rebuildProfile after goal create failed: ${String(err)}`);
-        });
+        void this.matchProfileBuilder
+          .rebuildProfile(user.id)
+          .catch((err: unknown) => {
+            this.logger.error(
+              `rebuildProfile after goal create failed: ${String(err)}`,
+            );
+          });
       });
 
       // Auto-post if share_activity is true (check flag)
@@ -118,14 +129,23 @@ export class GoalsController {
               .select('share_activity')
               .eq('id', goal.id)
               .maybeSingle();
-            if ((goalRow as { share_activity?: boolean } | null)?.share_activity !== false) {
+            if (
+              (goalRow as { share_activity?: boolean } | null)
+                ?.share_activity !== false
+            ) {
               const { data: profile } = await this.supabase.admin
                 .from('public_profiles')
                 .select('profile_document')
                 .eq('user_id', user.id)
                 .maybeSingle();
-              const doc = (profile as { profile_document?: Record<string, unknown> } | null)?.profile_document ?? {};
-              const displayName = (doc['display_name'] as string) ?? user.name ?? 'Someone';
+              const doc =
+                (
+                  profile as {
+                    profile_document?: Record<string, unknown>;
+                  } | null
+                )?.profile_document ?? {};
+              const displayName =
+                (doc['display_name'] as string) ?? user.name ?? 'Someone';
               await this.feedService.autoPost(
                 user.id,
                 displayName,
@@ -136,7 +156,9 @@ export class GoalsController {
               );
             }
           } catch (err) {
-            this.logger.error(`Auto-post after goal create failed: ${String(err)}`);
+            this.logger.error(
+              `Auto-post after goal create failed: ${String(err)}`,
+            );
           }
         })();
       });
@@ -185,7 +207,10 @@ export class GoalsController {
     };
 
     try {
-      for await (const payload of this.goalsService.streamBreakdown(user.id, id)) {
+      for await (const payload of this.goalsService.streamBreakdown(
+        user.id,
+        id,
+      )) {
         send(payload);
       }
     } catch (err) {
@@ -239,24 +264,27 @@ export class GoalsController {
     @Param('goalId', ParseUUIDPipe) goalId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
   ) {
-    const { milestone, domain, subdomain } = await this.goalsService.completeMilestone(
-      user.id,
-      goalId,
-      milestoneId,
-    );
+    const { milestone, domain, subdomain } =
+      await this.goalsService.completeMilestone(user.id, goalId, milestoneId);
 
     // Fire-and-forget: update domain/subdomain skill level (cache-first, LLM fallback)
     void this.skillTracker
       .onMilestoneCompleted(user.id, milestone.title, domain, subdomain)
       .catch((err: unknown) => {
-        this.logger.error(`Skill tracking failed for milestone "${milestone.title}": ${String(err)}`);
+        this.logger.error(
+          `Skill tracking failed for milestone "${milestone.title}": ${String(err)}`,
+        );
       });
 
     // Fire-and-forget: rebuild match profile (expertise_embedding updated)
     setImmediate(() => {
-      void this.matchProfileBuilder.rebuildProfile(user.id).catch((err: unknown) => {
-        this.logger.error(`rebuildProfile after milestone complete failed: ${String(err)}`);
-      });
+      void this.matchProfileBuilder
+        .rebuildProfile(user.id)
+        .catch((err: unknown) => {
+          this.logger.error(
+            `rebuildProfile after milestone complete failed: ${String(err)}`,
+          );
+        });
     });
 
     // Fire-and-forget: auto-post milestone completion if share_activity
@@ -268,15 +296,22 @@ export class GoalsController {
             .select('share_activity, title, domain')
             .eq('id', goalId)
             .maybeSingle();
-          const gr = goalRow as { share_activity?: boolean; title?: string; domain?: string } | null;
+          const gr = goalRow as {
+            share_activity?: boolean;
+            title?: string;
+            domain?: string;
+          } | null;
           if (gr?.share_activity !== false) {
             const { data: profile } = await this.supabase.admin
               .from('public_profiles')
               .select('profile_document')
               .eq('user_id', user.id)
               .maybeSingle();
-            const doc = (profile as { profile_document?: Record<string, unknown> } | null)?.profile_document ?? {};
-            const displayName = (doc['display_name'] as string) ?? user.name ?? 'Someone';
+            const doc =
+              (profile as { profile_document?: Record<string, unknown> } | null)
+                ?.profile_document ?? {};
+            const displayName =
+              (doc['display_name'] as string) ?? user.name ?? 'Someone';
             await this.feedService.autoPost(
               user.id,
               displayName,
@@ -287,7 +322,9 @@ export class GoalsController {
             );
           }
         } catch (err) {
-          this.logger.error(`Auto-post after milestone complete failed: ${String(err)}`);
+          this.logger.error(
+            `Auto-post after milestone complete failed: ${String(err)}`,
+          );
         }
       })();
     });

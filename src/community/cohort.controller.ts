@@ -97,8 +97,16 @@ export class CohortController {
     @Query('limit') limit?: string,
   ) {
     const cursorDate = cursor ? new Date(cursor) : undefined;
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    return this.cohortService.getMessages(user.id, cohortId, cursorDate, pageLimit);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '20', 10) || 20, 1),
+      100,
+    );
+    return this.cohortService.getMessages(
+      user.id,
+      cohortId,
+      cursorDate,
+      pageLimit,
+    );
   }
 
   @Post(':id/messages')
@@ -158,8 +166,17 @@ export class CohortController {
     @Query('limit') limit?: string,
   ) {
     const cursorDate = cursor ? new Date(cursor) : undefined;
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    return this.cohortService.getChannelMessages(user.id, cohortId, channelId, cursorDate, pageLimit);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '20', 10) || 20, 1),
+      100,
+    );
+    return this.cohortService.getChannelMessages(
+      user.id,
+      cohortId,
+      channelId,
+      cursorDate,
+      pageLimit,
+    );
   }
 
   @Post(':id/channels/:channelId/messages')
@@ -169,7 +186,13 @@ export class CohortController {
     @Param('channelId', ParseUUIDPipe) channelId: string,
     @Body() dto: PostChannelMessageDto,
   ) {
-    return this.cohortService.postChannelMessage(user.id, cohortId, channelId, dto.content, dto.parent_id);
+    return this.cohortService.postChannelMessage(
+      user.id,
+      cohortId,
+      channelId,
+      dto.content,
+      dto.parent_id,
+    );
   }
 
   @Get(':id/channels/:channelId/messages/:msgId/replies')
@@ -180,8 +203,17 @@ export class CohortController {
     @Param('msgId', ParseUUIDPipe) msgId: string,
     @Query('limit') limit?: string,
   ) {
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '50', 10) || 50, 1), 100);
-    return this.cohortService.getThreadReplies(user.id, cohortId, channelId, msgId, pageLimit);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '50', 10) || 50, 1),
+      100,
+    );
+    return this.cohortService.getThreadReplies(
+      user.id,
+      cohortId,
+      channelId,
+      msgId,
+      pageLimit,
+    );
   }
 
   // ── Requests ───────────────────────────────────────────────────────────────

@@ -67,7 +67,14 @@ export function buildDailyScheduleMessage(params: {
   energyPatterns: Record<string, string>;
   workingHours: { start: string; end: string };
 }): string {
-  const { weekStart, weekEnd, milestones, freeSlots, energyPatterns, workingHours } = params;
+  const {
+    weekStart,
+    weekEnd,
+    milestones,
+    freeSlots,
+    energyPatterns,
+    workingHours,
+  } = params;
 
   const milestoneList = milestones
     .map(
@@ -77,7 +84,10 @@ export function buildDailyScheduleMessage(params: {
     .join('\n');
 
   const slotList = freeSlots
-    .map((s) => `- ${s.date} ${s.start_time}–${s.end_time} (${s.duration_minutes} min free)`)
+    .map(
+      (s) =>
+        `- ${s.date} ${s.start_time}–${s.end_time} (${s.duration_minutes} min free)`,
+    )
     .join('\n');
 
   const energyStr = Object.entries(energyPatterns)
@@ -93,6 +103,7 @@ export function buildDailyScheduleMessage(params: {
     milestoneList,
     '',
     `Available time slots (${freeSlots.length} slots):`,
-    slotList || 'No pre-computed slots — use working hours minus any busy times.',
+    slotList ||
+      'No pre-computed slots — use working hours minus any busy times.',
   ].join('\n');
 }

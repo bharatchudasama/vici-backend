@@ -1,4 +1,7 @@
-import type { AgentArtifact, AgentContext } from '../interfaces/agentic.interface.js';
+import type {
+  AgentArtifact,
+  AgentContext,
+} from '../interfaces/agentic.interface.js';
 
 /**
  * Risk tiers for the 4-tier approval layer.
@@ -58,7 +61,10 @@ export function textResult(text: string): AgentToolResult {
 }
 
 /** Helper: error result */
-export function errorResult(message: string, details?: unknown): AgentToolResult {
+export function errorResult(
+  message: string,
+  details?: unknown,
+): AgentToolResult {
   return {
     content: [{ type: 'text', text: `Error: ${message}` }],
     isError: true,
@@ -67,7 +73,10 @@ export function errorResult(message: string, details?: unknown): AgentToolResult
 }
 
 /** Helper: artifact result (triggers critic check) */
-export function artifactResult(artifact: AgentArtifact, summary: string): AgentToolResult {
+export function artifactResult(
+  artifact: AgentArtifact,
+  summary: string,
+): AgentToolResult {
   return {
     content: [{ type: 'text', text: summary }],
     artifact,

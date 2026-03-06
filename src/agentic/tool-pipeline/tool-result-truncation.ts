@@ -27,7 +27,9 @@ export function wrapToolWithResultTruncation(
           if (block.type === 'text' && block.text.length > maxCharsPerBlock) {
             return {
               type: 'text' as const,
-              text: block.text.slice(0, maxCharsPerBlock) + '\n\n[TRUNCATED — output exceeded limit]',
+              text:
+                block.text.slice(0, maxCharsPerBlock) +
+                '\n\n[TRUNCATED — output exceeded limit]',
             };
           }
           return block;

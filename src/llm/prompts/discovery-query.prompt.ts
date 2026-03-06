@@ -20,7 +20,10 @@ Guidelines:
 
 Return only the JSON.`;
 
-export function buildDiscoveryQueryMessage(capability: string, taskContext: string): string {
+export function buildDiscoveryQueryMessage(
+  capability: string,
+  taskContext: string,
+): string {
   return `Capability needed: ${capability}\nTask context: ${taskContext}`;
 }
 
@@ -40,6 +43,9 @@ Return ONLY valid JSON:
 
 Return only the JSON.`;
 
-export function buildPlaybookMessage(intent: string, toolsUsed: string[]): string {
+export function buildPlaybookMessage(
+  intent: string,
+  toolsUsed: string[],
+): string {
   return `Completed task intent:\n${intent}\n\nTools used in order: ${toolsUsed.join(' → ')}`;
 }

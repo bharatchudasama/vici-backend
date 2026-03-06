@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
-import type { HardConstraints, SoftPreferences } from './interfaces/reshuffle.interface.js';
+import type {
+  HardConstraints,
+  SoftPreferences,
+} from './interfaces/reshuffle.interface.js';
 
 @Injectable()
 export class ConstraintService {
@@ -14,7 +17,9 @@ export class ConstraintService {
       .single();
 
     return {
-      deadline: new Date((goal as { target_date: string } | null)?.target_date ?? new Date()),
+      deadline: new Date(
+        (goal as { target_date: string } | null)?.target_date ?? new Date(),
+      ),
       max_consec_high_energy_days: 5, // burnout prevention — never schedule >5 consecutive high-energy days
     };
   }
@@ -32,10 +37,15 @@ export class ConstraintService {
     } | null;
 
     return {
-      energy_patterns: (profile?.energy_patterns && Object.keys(profile.energy_patterns).length > 0)
-        ? profile.energy_patterns
-        : { morning: 'high', afternoon: 'medium', evening: 'low' },
-      working_hours: profile?.optimal_work_hours ?? { start: '09:00', end: '18:00' },
+      energy_patterns:
+        profile?.energy_patterns &&
+        Object.keys(profile.energy_patterns).length > 0
+          ? profile.energy_patterns
+          : { morning: 'high', afternoon: 'medium', evening: 'low' },
+      working_hours: profile?.optimal_work_hours ?? {
+        start: '09:00',
+        end: '18:00',
+      },
     };
   }
 }

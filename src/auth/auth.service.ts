@@ -41,7 +41,9 @@ export class AuthService {
         msg.includes('email address not authorized') ||
         (authError as unknown as { status?: number }).status === 422
       ) {
-        throw new ConflictException('An account with this email already exists');
+        throw new ConflictException(
+          'An account with this email already exists',
+        );
       }
       this.logger.error(`Auth createUser failed: ${authError.message}`);
       throw new InternalServerErrorException('Failed to create account');
@@ -55,22 +57,22 @@ export class AuthService {
     const authUser = authData.user;
 
     // 2. Create row in our users table
-    const { error: dbError } = await this.supabase.admin
-      .from('users')
-      .insert({
-        id: authUser.id,
-        email: dto.email,
-        name: dto.name,
-      });
+    const { error: dbError } = await this.supabase.admin.from('users').insert({
+      id: authUser.id,
+      email: dto.email,
+      name: dto.name,
+    });
 
     if (dbError) {
       // Check if the error is a duplicate — if so, the auth user already existed; do NOT delete them
       const isEmailDuplicate =
-        dbError.code === '23505' ||                          // PostgreSQL unique violation
+        dbError.code === '23505' || // PostgreSQL unique violation
         dbError.message.toLowerCase().includes('duplicate') ||
         dbError.message.toLowerCase().includes('unique');
       if (isEmailDuplicate) {
-        throw new ConflictException('An account with this email already exists');
+        throw new ConflictException(
+          'An account with this email already exists',
+        );
       }
       // Only rollback (delete) if this was a genuinely new auth user
       await this.supabase.admin.auth.admin.deleteUser(authUser.id);
@@ -78,10 +80,11 @@ export class AuthService {
       throw new InternalServerErrorException('Failed to create user profile');
     }
 
-    // 3. Create empty user_profile row
+    // 3. Create user_profile row with agent email handle
+    const agentEmailHandle = await this.generateEmailHandle(dto.name);
     await this.supabase.admin
       .from('user_profiles')
-      .insert({ user_id: authUser.id });
+      .insert({ user_id: authUser.id, agent_email_handle: agentEmailHandle });
 
     // 4. Create empty public_profile row
     await this.supabase.admin
@@ -98,9 +101,38 @@ export class AuthService {
     };
   }
 
+  /** Slugify a name into a unique email handle, e.g. "Rudra Bhardwaj" → "rudra_bhardwaj" */
+  private async generateEmailHandle(name: string): Promise<string> {
+    const base = name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24);
+
+    // Check uniqueness; append random hex suffix on collision
+    let handle = base;
+    let attempts = 0;
+    while (attempts < 5) {
+      const { data } = await this.supabase.admin
+        .from('user_profiles')
+        .select('user_id')
+        .eq('agent_email_handle', handle)
+        .maybeSingle();
+      if (!data) return handle;
+      handle = `${base}_${Math.random().toString(16).slice(2, 6)}`;
+      attempts++;
+    }
+    return handle;
+  }
+
   async getMe(user: AuthUser): Promise<{
     user: AuthUser;
-    skill_levels: Array<{ domain: string; subdomain: string; skill_level: number }>;
+    skill_levels: Array<{
+      domain: string;
+      subdomain: string;
+      skill_level: number;
+    }>;
   }> {
     const { data } = await this.supabase.admin
       .from('user_skill_levels')

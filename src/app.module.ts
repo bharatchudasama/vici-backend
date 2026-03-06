@@ -61,7 +61,7 @@ import { EmailModule } from './email/email.module.js';
     // ── Infrastructure modules ────────────────────────────────────────
     SupabaseModule, // @Global — available everywhere without re-importing
     LlmModule,
-    EmailModule,    // @Global — EmailService available everywhere
+    EmailModule, // @Global — EmailService available everywhere
 
     // ── Feature modules ───────────────────────────────────────────────
     AuthModule,

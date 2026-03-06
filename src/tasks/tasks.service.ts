@@ -43,14 +43,14 @@ export class TasksService {
     const day = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
     const diff = day === 0 ? -6 : 1 - day; // shift to Monday
     d.setUTCDate(d.getUTCDate() + diff);
-    return d.toISOString().split('T')[0]!;
+    return d.toISOString().split('T')[0];
   }
 
   /** Returns the ISO date string for the Sunday of the same week as `monday`. */
   private getSundayOf(monday: string): string {
     const d = new Date(monday + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() + 6);
-    return d.toISOString().split('T')[0]!;
+    return d.toISOString().split('T')[0];
   }
 
   // ── Generate week tasks from milestones (LLM) ────────────────────────────
@@ -83,7 +83,12 @@ export class TasksService {
       throw new NotFoundException('Goal not found or access denied');
     }
 
-    const goal = goalData as { id: string; title: string; domain: string; user_id: string };
+    const goal = goalData as {
+      id: string;
+      title: string;
+      domain: string;
+      user_id: string;
+    };
 
     // ── 2. Load milestones for this week ──────────────────────────────────
     // Milestones with week_start <= weekEnd AND week_end >= weekStart (overlapping)
@@ -92,7 +97,9 @@ export class TasksService {
     // Use !inner join: milestones → goal_phases filtered by goal_id + user_id
     const { data: milestoneData, error: msErr } = await this.supabase.admin
       .from('milestones')
-      .select('id, title, description, effort_score, estimated_duration_minutes, energy_level_required, week_start_date, week_end_date, goal_phases!inner(goal_id, user_id)')
+      .select(
+        'id, title, description, effort_score, estimated_duration_minutes, energy_level_required, week_start_date, week_end_date, goal_phases!inner(goal_id, user_id)',
+      )
       .eq('goal_phases.goal_id', goalId)
       .eq('user_id', userId)
       .eq('completed', false)
@@ -100,7 +107,10 @@ export class TasksService {
       .gte('week_end_date', weekStart)
       .order('week_start_date', { ascending: true });
 
-    if (msErr) throw new BadRequestException(`Failed to load milestones: ${msErr.message}`);
+    if (msErr)
+      throw new BadRequestException(
+        `Failed to load milestones: ${msErr.message}`,
+      );
 
     const milestones = (milestoneData ?? []) as Array<{
       id: string;
@@ -114,8 +124,15 @@ export class TasksService {
     }>;
 
     if (milestones.length === 0) {
-      this.logger.log(`generateWeekTasks: no milestones for goal=${goalId} week=${weekStart}`);
-      return { generated: [], milestone_ids_processed: [], week_start: weekStart, week_end: weekEnd };
+      this.logger.log(
+        `generateWeekTasks: no milestones for goal=${goalId} week=${weekStart}`,
+      );
+      return {
+        generated: [],
+        milestone_ids_processed: [],
+        week_start: weekStart,
+        week_end: weekEnd,
+      };
     }
 
     // ── 3. Idempotency check ──────────────────────────────────────────────
@@ -136,7 +153,10 @@ export class TasksService {
           .select('*')
           .eq('user_id', userId)
           .eq('week_start', weekStart)
-          .in('milestone_id', milestones.map((m) => m.id))
+          .in(
+            'milestone_id',
+            milestones.map((m) => m.id),
+          )
           .order('priority', { ascending: true });
 
         return {
@@ -153,7 +173,9 @@ export class TasksService {
     try {
       const { data: profileData } = await this.supabase.admin
         .from('user_profiles')
-        .select('display_name, bio, working_hours_start, working_hours_end, energy_completion_hours')
+        .select(
+          'display_name, bio, working_hours_start, working_hours_end, energy_completion_hours',
+        )
         .eq('user_id', userId)
         .single();
 
@@ -168,8 +190,12 @@ export class TasksService {
         userContext = [
           p.display_name ? `Name: ${p.display_name}` : '',
           p.bio ? `Bio: ${p.bio}` : '',
-          p.working_hours_start != null ? `Working hours: ${p.working_hours_start}:00–${p.working_hours_end ?? 18}:00` : '',
-        ].filter(Boolean).join('\n');
+          p.working_hours_start != null
+            ? `Working hours: ${p.working_hours_start}:00–${p.working_hours_end ?? 18}:00`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
       }
     } catch {
       // non-critical, proceed without context
@@ -209,12 +235,18 @@ export class TasksService {
         .trim();
       parsed = JSON.parse(cleaned) as LlmTaskBreakdownResponse;
     } catch {
-      this.logger.error(`TASK_BREAKDOWN LLM returned non-JSON: ${llmRaw.slice(0, 200)}`);
-      throw new BadRequestException('LLM returned invalid JSON for task breakdown');
+      this.logger.error(
+        `TASK_BREAKDOWN LLM returned non-JSON: ${llmRaw.slice(0, 200)}`,
+      );
+      throw new BadRequestException(
+        'LLM returned invalid JSON for task breakdown',
+      );
     }
 
     if (!Array.isArray(parsed.tasks)) {
-      throw new BadRequestException('LLM task breakdown response missing "tasks" array');
+      throw new BadRequestException(
+        'LLM task breakdown response missing "tasks" array',
+      );
     }
 
     // ── 7. Build valid milestone_id set ───────────────────────────────────
@@ -236,15 +268,29 @@ export class TasksService {
         expected_duration_minutes: t.expected_duration_minutes ?? null,
         energy_level_required: t.energy_level_required ?? null,
         optimal_time_of_day: t.optimal_time_of_day ?? null,
-        recurrence_rule: t.task_type === 'HABIT' ? (t.recurrence_rule ?? { frequency: 'daily', interval: 1 }) : null,
-        content: t.habit_target_value != null
-          ? { habit_target_value: t.habit_target_value, habit_target_unit: t.habit_target_unit ?? null }
-          : null,
+        recurrence_rule:
+          t.task_type === 'HABIT'
+            ? (t.recurrence_rule ?? { frequency: 'daily', interval: 1 })
+            : null,
+        content:
+          t.habit_target_value != null
+            ? {
+                habit_target_value: t.habit_target_value,
+                habit_target_unit: t.habit_target_unit ?? null,
+              }
+            : null,
       }));
 
     if (inserts.length === 0) {
-      this.logger.warn(`generateWeekTasks: LLM produced 0 valid tasks for goal=${goalId}`);
-      return { generated: [], milestone_ids_processed: [...validMilestoneIds], week_start: weekStart, week_end: weekEnd };
+      this.logger.warn(
+        `generateWeekTasks: LLM produced 0 valid tasks for goal=${goalId}`,
+      );
+      return {
+        generated: [],
+        milestone_ids_processed: [...validMilestoneIds],
+        week_start: weekStart,
+        week_end: weekEnd,
+      };
     }
 
     const { data: inserted, error: insertErr } = await this.supabase.admin
@@ -253,7 +299,9 @@ export class TasksService {
       .select('*');
 
     if (insertErr) {
-      throw new BadRequestException(`Failed to save tasks: ${insertErr.message}`);
+      throw new BadRequestException(
+        `Failed to save tasks: ${insertErr.message}`,
+      );
     }
 
     this.logger.log(
@@ -271,7 +319,7 @@ export class TasksService {
   // ── Get today's tasks ────────────────────────────────────────────────────
 
   async getTodayTasks(userId: string): Promise<TaskWithLogs[]> {
-    const today = new Date().toISOString().split('T')[0]!;
+    const today = new Date().toISOString().split('T')[0];
     const weekStart = this.getMondayOf(new Date());
     const weekEnd = this.getSundayOf(weekStart);
 
@@ -285,12 +333,15 @@ export class TasksService {
       .neq('status', 'DONE')
       .or(
         `due_at.gte.${today}T00:00:00Z,due_at.lte.${today}T23:59:59Z,` +
-        `and(week_start.gte.${weekStart},week_start.lte.${weekEnd},due_at.is.null)`,
+          `and(week_start.gte.${weekStart},week_start.lte.${weekEnd},due_at.is.null)`,
       )
       .order('priority', { ascending: true })
       .order('created_at', { ascending: true });
 
-    if (error) throw new BadRequestException(`Failed to fetch today's tasks: ${error.message}`);
+    if (error)
+      throw new BadRequestException(
+        `Failed to fetch today's tasks: ${error.message}`,
+      );
 
     const tasks = (data ?? []) as TaskRow[];
     return this.enrichWithHabitLogs(tasks, userId, today);
@@ -298,7 +349,10 @@ export class TasksService {
 
   // ── Get week tasks ───────────────────────────────────────────────────────
 
-  async getWeekTasks(userId: string, weekStartOverride?: string): Promise<TaskWithLogs[]> {
+  async getWeekTasks(
+    userId: string,
+    weekStartOverride?: string,
+  ): Promise<TaskWithLogs[]> {
     const weekStart = weekStartOverride ?? this.getMondayOf(new Date());
     const weekEnd = this.getSundayOf(weekStart);
 
@@ -308,12 +362,15 @@ export class TasksService {
       .eq('user_id', userId)
       .or(
         `week_start.eq.${weekStart},` +
-        `and(due_at.gte.${weekStart}T00:00:00Z,due_at.lte.${weekEnd}T23:59:59Z)`,
+          `and(due_at.gte.${weekStart}T00:00:00Z,due_at.lte.${weekEnd}T23:59:59Z)`,
       )
       .order('priority', { ascending: true })
       .order('created_at', { ascending: true });
 
-    if (error) throw new BadRequestException(`Failed to fetch week tasks: ${error.message}`);
+    if (error)
+      throw new BadRequestException(
+        `Failed to fetch week tasks: ${error.message}`,
+      );
 
     const tasks = (data ?? []) as TaskRow[];
     return this.enrichWithHabitLogs(tasks, userId);
@@ -330,7 +387,8 @@ export class TasksService {
       .neq('status', 'DONE')
       .order('priority', { ascending: true });
 
-    if (error) throw new BadRequestException(`Failed to fetch habits: ${error.message}`);
+    if (error)
+      throw new BadRequestException(`Failed to fetch habits: ${error.message}`);
     return (data ?? []) as TaskRow[];
   }
 
@@ -369,13 +427,18 @@ export class TasksService {
       .select('*')
       .single();
 
-    if (error) throw new BadRequestException(`Failed to create task: ${error.message}`);
+    if (error)
+      throw new BadRequestException(`Failed to create task: ${error.message}`);
     return data as TaskRow;
   }
 
   // ── Update task ──────────────────────────────────────────────────────────
 
-  async updateTask(taskId: string, userId: string, dto: UpdateTaskDto): Promise<TaskRow> {
+  async updateTask(
+    taskId: string,
+    userId: string,
+    dto: UpdateTaskDto,
+  ): Promise<TaskRow> {
     await this.assertOwnership(taskId, userId);
 
     const updates: Record<string, unknown> = {};
@@ -387,10 +450,14 @@ export class TasksService {
     if (dto.start_at !== undefined) updates.start_at = dto.start_at;
     if (dto.week_start !== undefined) updates.week_start = dto.week_start;
     if (dto.scheduled_at !== undefined) updates.scheduled_at = dto.scheduled_at;
-    if (dto.scheduled_end_at !== undefined) updates.scheduled_end_at = dto.scheduled_end_at;
-    if (dto.auto_verify_enabled !== undefined) updates.auto_verify_enabled = dto.auto_verify_enabled;
-    if (dto.integration_source !== undefined) updates.integration_source = dto.integration_source;
-    if (dto.integration_config !== undefined) updates.integration_config = dto.integration_config;
+    if (dto.scheduled_end_at !== undefined)
+      updates.scheduled_end_at = dto.scheduled_end_at;
+    if (dto.auto_verify_enabled !== undefined)
+      updates.auto_verify_enabled = dto.auto_verify_enabled;
+    if (dto.integration_source !== undefined)
+      updates.integration_source = dto.integration_source;
+    if (dto.integration_config !== undefined)
+      updates.integration_config = dto.integration_config;
 
     const { data, error } = await this.supabase.admin
       .from('tasks')
@@ -399,7 +466,8 @@ export class TasksService {
       .select('*')
       .single();
 
-    if (error) throw new BadRequestException(`Failed to update task: ${error.message}`);
+    if (error)
+      throw new BadRequestException(`Failed to update task: ${error.message}`);
     return data as TaskRow;
   }
 
@@ -417,7 +485,9 @@ export class TasksService {
     const task = taskData as { task_type: string; status: string } | null;
     if (!task) throw new NotFoundException('Task not found');
     if (task.task_type === 'HABIT') {
-      throw new BadRequestException('Use POST /habits/:id/log to log a habit, not complete endpoint');
+      throw new BadRequestException(
+        'Use POST /habits/:id/log to log a habit, not complete endpoint',
+      );
     }
     if (task.status === 'DONE') {
       throw new BadRequestException('Task is already marked done');
@@ -430,20 +500,28 @@ export class TasksService {
       .select('*')
       .single();
 
-    if (error) throw new BadRequestException(`Failed to complete task: ${error.message}`);
+    if (error)
+      throw new BadRequestException(
+        `Failed to complete task: ${error.message}`,
+      );
     return data as TaskRow;
   }
 
   // ── Reschedule a task ────────────────────────────────────────────────────
 
-  async rescheduleTask(taskId: string, userId: string, dto: RescheduleTaskDto): Promise<TaskRow> {
+  async rescheduleTask(
+    taskId: string,
+    userId: string,
+    dto: RescheduleTaskDto,
+  ): Promise<TaskRow> {
     await this.assertOwnership(taskId, userId);
 
     const updates: Record<string, unknown> = {};
     if (dto.due_at !== undefined) updates.due_at = dto.due_at;
     if (dto.start_at !== undefined) updates.start_at = dto.start_at;
     if (dto.scheduled_at !== undefined) updates.scheduled_at = dto.scheduled_at;
-    if (dto.scheduled_end_at !== undefined) updates.scheduled_end_at = dto.scheduled_end_at;
+    if (dto.scheduled_end_at !== undefined)
+      updates.scheduled_end_at = dto.scheduled_end_at;
 
     const { data, error } = await this.supabase.admin
       .from('tasks')
@@ -452,13 +530,20 @@ export class TasksService {
       .select('*')
       .single();
 
-    if (error) throw new BadRequestException(`Failed to reschedule task: ${error.message}`);
+    if (error)
+      throw new BadRequestException(
+        `Failed to reschedule task: ${error.message}`,
+      );
     return data as TaskRow;
   }
 
   // ── Log a HABIT completion ────────────────────────────────────────────────
 
-  async logHabit(taskId: string, userId: string, dto: LogHabitDto): Promise<HabitLogRow> {
+  async logHabit(
+    taskId: string,
+    userId: string,
+    dto: LogHabitDto,
+  ): Promise<HabitLogRow> {
     // Verify it's a habit task owned by the user
     const { data: taskData, error: taskErr } = await this.supabase.admin
       .from('tasks')
@@ -466,19 +551,31 @@ export class TasksService {
       .eq('task_id', taskId)
       .single();
 
-    if (taskErr || !taskData) throw new NotFoundException('Habit task not found');
-    const task = taskData as { task_id: string; task_type: string; user_id: string; title: string; content: Record<string, unknown> | null };
+    if (taskErr || !taskData)
+      throw new NotFoundException('Habit task not found');
+    const task = taskData as {
+      task_id: string;
+      task_type: string;
+      user_id: string;
+      title: string;
+      content: Record<string, unknown> | null;
+    };
     if (task.user_id !== userId) throw new ForbiddenException('Access denied');
-    if (task.task_type !== 'HABIT') throw new BadRequestException('Task is not a HABIT — use PATCH /tasks/:id/complete instead');
+    if (task.task_type !== 'HABIT')
+      throw new BadRequestException(
+        'Task is not a HABIT — use PATCH /tasks/:id/complete instead',
+      );
 
     const logDate = dto.logged_date
-      ? dto.logged_date.split('T')[0]!
-      : new Date().toISOString().split('T')[0]!;
+      ? dto.logged_date.split('T')[0]
+      : new Date().toISOString().split('T')[0];
 
     // Extract target from task content if not provided
     const contentMeta = task.content ?? {};
-    const targetValue = (contentMeta.habit_target_value as number | undefined) ?? null;
-    const targetUnit = (contentMeta.habit_target_unit as string | undefined) ?? null;
+    const targetValue =
+      (contentMeta.habit_target_value as number | undefined) ?? null;
+    const targetUnit =
+      (contentMeta.habit_target_unit as string | undefined) ?? null;
 
     const { data, error } = await this.supabase.admin
       .from('habit_logs')
@@ -501,15 +598,22 @@ export class TasksService {
       .select('*')
       .single();
 
-    if (error) throw new BadRequestException(`Failed to log habit: ${error.message}`);
+    if (error)
+      throw new BadRequestException(`Failed to log habit: ${error.message}`);
 
-    this.logger.log(`Habit logged: task=${taskId} user=${userId} date=${logDate} value=${dto.value ?? 'binary'}`);
+    this.logger.log(
+      `Habit logged: task=${taskId} user=${userId} date=${logDate} value=${dto.value ?? 'binary'}`,
+    );
     return data as HabitLogRow;
   }
 
   // ── Get habit logs for a task ─────────────────────────────────────────────
 
-  async getHabitLogs(taskId: string, userId: string, limit = 30): Promise<HabitLogRow[]> {
+  async getHabitLogs(
+    taskId: string,
+    userId: string,
+    limit = 30,
+  ): Promise<HabitLogRow[]> {
     await this.assertOwnership(taskId, userId);
 
     const { data, error } = await this.supabase.admin
@@ -520,7 +624,10 @@ export class TasksService {
       .order('logged_date', { ascending: false })
       .limit(limit);
 
-    if (error) throw new BadRequestException(`Failed to fetch habit logs: ${error.message}`);
+    if (error)
+      throw new BadRequestException(
+        `Failed to fetch habit logs: ${error.message}`,
+      );
     return (data ?? []) as HabitLogRow[];
   }
 
@@ -534,7 +641,8 @@ export class TasksService {
       .delete()
       .eq('task_id', taskId);
 
-    if (error) throw new BadRequestException(`Failed to delete task: ${error.message}`);
+    if (error)
+      throw new BadRequestException(`Failed to delete task: ${error.message}`);
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────
@@ -547,7 +655,8 @@ export class TasksService {
       .single();
 
     if (error || !data) throw new NotFoundException('Task not found');
-    if ((data as { user_id: string }).user_id !== userId) throw new ForbiddenException('Access denied');
+    if ((data as { user_id: string }).user_id !== userId)
+      throw new ForbiddenException('Access denied');
   }
 
   private async enrichWithHabitLogs(
@@ -555,7 +664,9 @@ export class TasksService {
     userId: string,
     forDate?: string,
   ): Promise<TaskWithLogs[]> {
-    const habitIds = tasks.filter((t) => t.task_type === 'HABIT').map((t) => t.task_id);
+    const habitIds = tasks
+      .filter((t) => t.task_type === 'HABIT')
+      .map((t) => t.task_id);
     if (habitIds.length === 0) return tasks as TaskWithLogs[];
 
     // Fetch logs for the current week for these habits

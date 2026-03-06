@@ -16,7 +16,7 @@ export enum LlmTaskType {
   NUDGE_TEXT = 'NUDGE_TEXT', // short motivational nudge
   SKILL_LEVEL_EVAL = 'SKILL_LEVEL_EVAL', // evaluate milestone → integer skill jump (1-10)
   MILESTONE_PRIORITY_RANK = 'MILESTONE_PRIORITY_RANK', // rank milestones by domain-specific importance
-  TAG_EXTRACTION = 'TAG_EXTRACTION',                   // extract structured entity tags from profile/goal text
+  TAG_EXTRACTION = 'TAG_EXTRACTION', // extract structured entity tags from profile/goal text
 
   // ── Tier 2: Standard interactions (OpenAI gpt-4o-mini) ───────────────────
   CHAT_RESPONSE = 'CHAT_RESPONSE', // conversational reply
@@ -38,13 +38,13 @@ export enum LlmTaskType {
   AGENTIC_RESEARCH = 'AGENTIC_RESEARCH', // scan papers, extract insights
 
   // ── Agentic planning (Tier 2 OpenAI — fast structured outputs) ───────────
-  INTENT_PARSE    = 'INTENT_PARSE',     // extract TaskIntent from raw task string
-  CRITIC_CHECK    = 'CRITIC_CHECK',     // verify artifact against TaskIntent
-  DISCOVERY_QUERY = 'DISCOVERY_QUERY',  // expand capability query into search terms
+  INTENT_PARSE = 'INTENT_PARSE', // extract TaskIntent from raw task string
+  CRITIC_CHECK = 'CRITIC_CHECK', // verify artifact against TaskIntent
+  DISCOVERY_QUERY = 'DISCOVERY_QUERY', // expand capability query into search terms
   PLAYBOOK_GENERATE = 'PLAYBOOK_GENERATE', // summarize winning tool sequence
 
   // ── Agentic planning (Tier 3/4 Anthropic — deep reasoning) ───────────────
-  GRAPH_PLAN = 'GRAPH_PLAN',            // task → DAG of nodes with capabilities
+  GRAPH_PLAN = 'GRAPH_PLAN', // task → DAG of nodes with capabilities
 
   // ── Embeddings (OpenAI text-embedding-3-small) ───────────────────────────
   EMBEDDING = 'EMBEDDING', // memory retrieval & similarity matching

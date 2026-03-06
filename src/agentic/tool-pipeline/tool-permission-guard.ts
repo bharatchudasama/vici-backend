@@ -1,5 +1,8 @@
 import type { AgentTool, AgentToolResult } from '../tools/agent-tool.types.js';
-import type { AgentContext, AgenticPermissions } from '../interfaces/agentic.interface.js';
+import type {
+  AgentContext,
+  AgenticPermissions,
+} from '../interfaces/agentic.interface.js';
 import { errorResult } from '../tools/agent-tool.types.js';
 
 /**
@@ -23,11 +26,14 @@ export function wrapToolWithPermissionGuard(
       signal?: AbortSignal,
     ): Promise<AgentToolResult> {
       if (tool.requiresPermission) {
-        const allowed = isPermissionGranted(tool.requiresPermission, permissions);
+        const allowed = isPermissionGranted(
+          tool.requiresPermission,
+          permissions,
+        );
         if (!allowed) {
           return errorResult(
             `Permission denied: "${tool.requiresPermission}" is not enabled. ` +
-            `The user must grant this permission via PATCH /api/v1/agentic/permissions.`,
+              `The user must grant this permission via PATCH /api/v1/agentic/permissions.`,
           );
         }
       }
@@ -36,7 +42,10 @@ export function wrapToolWithPermissionGuard(
   };
 }
 
-function isPermissionGranted(permission: string, perms: AgenticPermissions): boolean {
+function isPermissionGranted(
+  permission: string,
+  perms: AgenticPermissions,
+): boolean {
   const map: Record<string, boolean> = {
     email_enabled: perms.email_enabled,
     document_enabled: perms.document_enabled,

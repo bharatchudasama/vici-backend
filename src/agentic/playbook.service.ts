@@ -59,7 +59,9 @@ export class PlaybookService {
         };
       });
     } catch (err) {
-      this.logger.warn(`[Playbook] findRelevant failed: ${(err as Error).message}`);
+      this.logger.warn(
+        `[Playbook] findRelevant failed: ${(err as Error).message}`,
+      );
       return [];
     }
   }
@@ -107,7 +109,11 @@ export class PlaybookService {
           task_pattern: intent.desired_outcome.slice(0, 60),
           domain: intent.domain ?? 'general',
           tool_sequence: toolsUsed,
-          steps: toolsUsed.map((t, i) => ({ step: i + 1, tool: t, purpose: '' })),
+          steps: toolsUsed.map((t, i) => ({
+            step: i + 1,
+            tool: t,
+            purpose: '',
+          })),
         };
       }
 
@@ -118,22 +124,27 @@ export class PlaybookService {
       await this.supabase.admin.rpc('upsert_playbook', {
         p_user_id: userId,
         p_domain: parsed.domain ?? intent.domain ?? 'general',
-        p_task_pattern: parsed.task_pattern ?? intent.desired_outcome.slice(0, 100),
+        p_task_pattern:
+          parsed.task_pattern ?? intent.desired_outcome.slice(0, 100),
         p_task_embedding: JSON.stringify(embedding),
         p_tool_sequence: parsed.tool_sequence ?? toolsUsed,
         p_steps_json: parsed.steps ?? [],
         p_session_id: sessionId,
       });
 
-      this.logger.debug(`[Playbook] saved playbook for "${(parsed.task_pattern ?? '').slice(0, 60)}"`);
+      this.logger.debug(
+        `[Playbook] saved playbook for "${(parsed.task_pattern ?? '').slice(0, 60)}"`,
+      );
     } catch (err) {
-      this.logger.warn(`[Playbook] generateAndSave failed: ${(err as Error).message}`);
+      this.logger.warn(
+        `[Playbook] generateAndSave failed: ${(err as Error).message}`,
+      );
     }
   }
 
   private extractJson(raw: string): string {
     const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced) return fenced[1]!.trim();
+    if (fenced) return fenced[1].trim();
     const start = raw.indexOf('{');
     const end = raw.lastIndexOf('}');
     if (start !== -1 && end !== -1) return raw.slice(start, end + 1);

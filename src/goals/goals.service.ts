@@ -79,7 +79,10 @@ export class GoalsService {
       );
     } catch (err) {
       this.logger.error(`Validation LLM call failed: ${String(err)}`);
-      yield { type: 'error', message: 'Goal validation service unavailable. Please try again.' };
+      yield {
+        type: 'error',
+        message: 'Goal validation service unavailable. Please try again.',
+      };
       return;
     }
 
@@ -88,7 +91,8 @@ export class GoalsService {
       yield {
         type: 'validation_error',
         code: 'GOAL_TOO_VAGUE',
-        message: 'Your goal needs more specificity. Try one of these or write your own:',
+        message:
+          'Your goal needs more specificity. Try one of these or write your own:',
         options: [
           ...(validation.clarification_options ?? []),
           'Let me specify something else',
@@ -114,12 +118,16 @@ export class GoalsService {
       resolvedTargetDate = dto.target_date;
     } else if (validation.inferred_target_date) {
       resolvedTargetDate = validation.inferred_target_date;
-      this.logger.log(`Deadline inferred from goal text: ${resolvedTargetDate}`);
+      this.logger.log(
+        `Deadline inferred from goal text: ${resolvedTargetDate}`,
+      );
     } else {
       const fallback = new Date(todayDate);
       fallback.setDate(fallback.getDate() + 90);
       resolvedTargetDate = fallback.toISOString().slice(0, 10);
-      this.logger.log(`No deadline found — defaulting to 90 days: ${resolvedTargetDate}`);
+      this.logger.log(
+        `No deadline found — defaulting to 90 days: ${resolvedTargetDate}`,
+      );
     }
 
     // ── 5. Enforce active goal quota ──────────────────────────────────────
@@ -132,7 +140,10 @@ export class GoalsService {
         .eq('status', 'active');
 
       if (countErr) {
-        yield { type: 'error', message: 'Failed to check goal quota. Please try again.' };
+        yield {
+          type: 'error',
+          message: 'Failed to check goal quota. Please try again.',
+        };
         return;
       }
 
@@ -164,7 +175,10 @@ export class GoalsService {
 
     if (insertErr || !goalRow) {
       this.logger.error(`Goal insert failed: ${insertErr?.message}`);
-      yield { type: 'error', message: 'Failed to save goal. Please try again.' };
+      yield {
+        type: 'error',
+        message: 'Failed to save goal. Please try again.',
+      };
       return;
     }
 
@@ -185,28 +199,45 @@ export class GoalsService {
     try {
       const { data: otherGoals } = await this.supabase.admin
         .from('user_goals')
-        .select('id, title, domain, target_date, goal_phases(milestones(title, estimated_duration_minutes, status))')
+        .select(
+          'id, title, domain, target_date, goal_phases(milestones(title, estimated_duration_minutes, status))',
+        )
         .eq('user_id', user.id)
         .eq('status', 'active')
         .neq('id', goal.id);
 
       if (otherGoals && otherGoals.length > 0) {
-        otherActiveGoals = (otherGoals as Array<{
-          id: string;
-          title: string;
-          domain: string;
-          target_date: string;
-          goal_phases: Array<{
-            milestones: Array<{ title: string; estimated_duration_minutes: number; status: string }>;
-          }>;
-        }>).map((g) => {
+        otherActiveGoals = (
+          otherGoals as Array<{
+            id: string;
+            title: string;
+            domain: string;
+            target_date: string;
+            goal_phases: Array<{
+              milestones: Array<{
+                title: string;
+                estimated_duration_minutes: number;
+                status: string;
+              }>;
+            }>;
+          }>
+        ).map((g) => {
           const allMs = g.goal_phases.flatMap((ph) => ph.milestones);
-          const totalMins = allMs.reduce((sum, m) => sum + (m.estimated_duration_minutes ?? 60), 0);
+          const totalMins = allMs.reduce(
+            (sum, m) => sum + (m.estimated_duration_minutes ?? 60),
+            0,
+          );
           const remainingDays = Math.max(
             7,
-            Math.ceil((new Date(g.target_date).getTime() - todayDate.getTime()) / 86_400_000),
+            Math.ceil(
+              (new Date(g.target_date).getTime() - todayDate.getTime()) /
+                86_400_000,
+            ),
           );
-          const weeklyHours = Math.max(1, Math.round(totalMins / 60 / Math.ceil(remainingDays / 7)));
+          const weeklyHours = Math.max(
+            1,
+            Math.round(totalMins / 60 / Math.ceil(remainingDays / 7)),
+          );
           // Grab the first 4 pending/active milestone titles so LLM knows WHAT the user is doing
           const currentMilestoneTitles = allMs
             .filter((m) => m.status === 'pending' || m.status === 'active')
@@ -222,7 +253,9 @@ export class GoalsService {
         });
       }
     } catch (err) {
-      this.logger.warn(`Could not fetch other active goals for constraints: ${String(err)}`);
+      this.logger.warn(
+        `Could not fetch other active goals for constraints: ${String(err)}`,
+      );
     }
 
     // ── 9. Build breakdown prompt ──────────────────────────────────────────
@@ -267,32 +300,51 @@ export class GoalsService {
         plan = this.extractPlanJson(fullText);
       } catch (err) {
         this.logger.error(`Plan JSON parse failed: ${String(err)}`);
-        yield { type: 'error', message: 'AI returned malformed JSON. Your goal was saved — retry breakdown from Goal Operations.' };
+        yield {
+          type: 'error',
+          message:
+            'AI returned malformed JSON. Your goal was saved — retry breakdown from Goal Operations.',
+        };
         return;
       }
 
-      const savedPhases = await this.savePlan(goal.id, user.id, plan, startDate);
+      const savedPhases = await this.savePlan(
+        goal.id,
+        user.id,
+        plan,
+        startDate,
+      );
       planSaved = true;
 
       yield { type: 'done', goalId: goal.id, phases: savedPhases };
 
       const phasesSummary = savedPhases
-        .map((p) => `Phase ${(p as { phase_number: number }).phase_number}: ${(p as { title: string }).title}`)
+        .map(
+          (p) =>
+            `Phase ${(p as { phase_number: number }).phase_number}: ${(p as { title: string }).title}`,
+        )
         .join('; ');
 
-      void this.memory.extractAndStore({
-        userId: user.id,
-        sourceType: 'goal_created',
-        sourceId: goal.id,
-        content: `User created goal: "${goal.title}". Domain: ${goal.domain}${goal.subdomain ? ` / ${goal.subdomain}` : ''}. Target: ${goal.target_date}. Plan: ${phasesSummary}`,
-        goalId: goal.id,
-      }).catch((err: unknown) => {
-        this.logger.error(`Memory extraction failed silently: ${String(err)}`);
-      });
-
+      void this.memory
+        .extractAndStore({
+          userId: user.id,
+          sourceType: 'goal_created',
+          sourceId: goal.id,
+          content: `User created goal: "${goal.title}". Domain: ${goal.domain}${goal.subdomain ? ` / ${goal.subdomain}` : ''}. Target: ${goal.target_date}. Plan: ${phasesSummary}`,
+          goalId: goal.id,
+        })
+        .catch((err: unknown) => {
+          this.logger.error(
+            `Memory extraction failed silently: ${String(err)}`,
+          );
+        });
     } catch (err) {
       this.logger.error(`Breakdown stream failed: ${String(err)}`);
-      yield { type: 'error', message: 'AI breakdown failed. Your goal was saved — retry breakdown from Goal Operations.' };
+      yield {
+        type: 'error',
+        message:
+          'AI breakdown failed. Your goal was saved — retry breakdown from Goal Operations.',
+      };
     } finally {
       // Client disconnected mid-stream but we accumulated enough text — save in background
       if (!planSaved && fullText.length > 100) {
@@ -300,7 +352,9 @@ export class GoalsService {
           try {
             const plan = this.extractPlanJson(fullText);
             await this.savePlan(goal.id, user.id, plan, startDate);
-            this.logger.log(`Background savePlan completed for goal ${goal.id} after client disconnect`);
+            this.logger.log(
+              `Background savePlan completed for goal ${goal.id} after client disconnect`,
+            );
           } catch {
             // Partial text without sentinels — nothing we can save
           }
@@ -357,7 +411,10 @@ export class GoalsService {
       }
     } catch (err) {
       this.logger.error(`Breakdown retry stream failed: ${String(err)}`);
-      yield { type: 'error', message: 'AI breakdown failed. Please try again.' };
+      yield {
+        type: 'error',
+        message: 'AI breakdown failed. Please try again.',
+      };
       return;
     }
 
@@ -367,7 +424,10 @@ export class GoalsService {
       plan = this.extractPlanJson(tokens.join(''));
     } catch (err) {
       this.logger.error(`Plan JSON parse failed on retry: ${String(err)}`);
-      yield { type: 'error', message: 'AI returned malformed JSON. Please try again.' };
+      yield {
+        type: 'error',
+        message: 'AI returned malformed JSON. Please try again.',
+      };
       return;
     }
 
@@ -380,7 +440,10 @@ export class GoalsService {
 
     if (deleteErr) {
       this.logger.error(`Phase delete failed on retry: ${deleteErr.message}`);
-      yield { type: 'error', message: 'Failed to clear old plan. Please try again.' };
+      yield {
+        type: 'error',
+        message: 'Failed to clear old plan. Please try again.',
+      };
       return;
     }
 
@@ -418,7 +481,8 @@ export class GoalsService {
   async getDashboard(userId: string): Promise<GoalDashboardItem[]> {
     const { data, error } = await this.supabase.admin
       .from('user_goals')
-      .select(`
+      .select(
+        `
         id, title, domain, subdomain, target_date, start_date, status,
         goal_phases (
           id, phase_number, title, description, estimated_duration_days, status,
@@ -428,7 +492,8 @@ export class GoalsService {
             status, completed
           )
         )
-      `)
+      `,
+      )
       .eq('user_id', userId)
       .eq('status', 'active')
       .order('created_at', { ascending: false });
@@ -451,23 +516,31 @@ export class GoalsService {
         goal_phases: Array<PhaseRow & { milestones: MilestoneRow[] }>;
       };
 
-      const allMilestones = goal.goal_phases.flatMap((ph) => ph.milestones ?? []);
+      const allMilestones = goal.goal_phases.flatMap(
+        (ph) => ph.milestones ?? [],
+      );
 
       const currentWeekMilestones = allMilestones.filter(
-        (m) => m.week_start_date != null && m.week_end_date != null
-          && m.week_start_date <= todayIso
-          && m.week_end_date >= todayIso,
+        (m) =>
+          m.week_start_date != null &&
+          m.week_end_date != null &&
+          m.week_start_date <= todayIso &&
+          m.week_end_date >= todayIso,
       );
 
       const nextWeekMilestones = allMilestones.filter(
-        (m) => m.week_start_date != null && m.week_end_date != null
-          && m.week_start_date <= nextWeekEndIso
-          && m.week_end_date >= nextWeekStartIso
-          && !(m.week_start_date <= todayIso && m.week_end_date >= todayIso),
+        (m) =>
+          m.week_start_date != null &&
+          m.week_end_date != null &&
+          m.week_start_date <= nextWeekEndIso &&
+          m.week_end_date >= nextWeekStartIso &&
+          !(m.week_start_date <= todayIso && m.week_end_date >= todayIso),
       );
 
       const totalPhases = goal.goal_phases.length;
-      const completedPhases = goal.goal_phases.filter((p) => p.status === 'completed').length;
+      const completedPhases = goal.goal_phases.filter(
+        (p) => p.status === 'completed',
+      ).length;
 
       return {
         id: goal.id,
@@ -484,7 +557,9 @@ export class GoalsService {
     });
   }
 
-  async findAll(userId: string): Promise<(GoalRow & { phase_count: number })[]> {
+  async findAll(
+    userId: string,
+  ): Promise<(GoalRow & { phase_count: number })[]> {
     const { data, error } = await this.supabase.admin
       .from('user_goals')
       .select('*, goal_phases(count)')
@@ -498,7 +573,9 @@ export class GoalsService {
 
     return (data ?? []).map((g) => {
       const row = g as Record<string, unknown>;
-      const phases = Array.isArray(row['goal_phases']) ? (row['goal_phases'] as Array<{ count: number }>) : [];
+      const phases = Array.isArray(row['goal_phases'])
+        ? (row['goal_phases'] as Array<{ count: number }>)
+        : [];
       const phase_count = phases[0]?.count ?? 0;
       const { goal_phases: _gp, ...rest } = row; // strip the raw count field
       return { ...(rest as unknown as GoalRow), phase_count };
@@ -539,7 +616,11 @@ export class GoalsService {
 
   // ── Update ───────────────────────────────────────────────────────────────
 
-  async update(userId: string, goalId: string, dto: UpdateGoalDto): Promise<GoalRow> {
+  async update(
+    userId: string,
+    goalId: string,
+    dto: UpdateGoalDto,
+  ): Promise<GoalRow> {
     await this.findOne(userId, goalId);
 
     const { data, error } = await this.supabase.admin
@@ -595,7 +676,9 @@ export class GoalsService {
     // Ownership check + fetch goal domain in one query
     const { data: ms, error: fetchErr } = await this.supabase.admin
       .from('milestones')
-      .select('*, goal_phases!inner(goal_id, user_goals!inner(domain, subdomain))')
+      .select(
+        '*, goal_phases!inner(goal_id, user_goals!inner(domain, subdomain))',
+      )
       .eq('id', milestoneId)
       .eq('user_id', userId)
       .maybeSingle();
@@ -605,7 +688,10 @@ export class GoalsService {
     }
 
     const milestone = ms as MilestoneRow & {
-      goal_phases: { goal_id: string; user_goals: { domain: string; subdomain: string | null } };
+      goal_phases: {
+        goal_id: string;
+        user_goals: { domain: string; subdomain: string | null };
+      };
     };
 
     if (milestone.goal_phases.goal_id !== goalId) {
@@ -635,14 +721,18 @@ export class GoalsService {
     const subdomain = milestone.goal_phases.user_goals.subdomain ?? '';
 
     // Fire-and-forget memory extraction
-    void this.memory.extractAndStore({
-      userId,
-      sourceType: 'milestone',
-      content: `Completed milestone: "${completedMs.title}" (${domain}${subdomain ? ` / ${subdomain}` : ''})`,
-      goalId,
-    }).catch((err: unknown) => {
-      this.logger.error(`Memory extraction after milestone failed: ${String(err)}`);
-    });
+    void this.memory
+      .extractAndStore({
+        userId,
+        sourceType: 'milestone',
+        content: `Completed milestone: "${completedMs.title}" (${domain}${subdomain ? ` / ${subdomain}` : ''})`,
+        goalId,
+      })
+      .catch((err: unknown) => {
+        this.logger.error(
+          `Memory extraction after milestone failed: ${String(err)}`,
+        );
+      });
 
     return { milestone: completedMs, domain, subdomain };
   }
@@ -673,11 +763,16 @@ export class GoalsService {
 
     let result: GoalValidationResult;
     try {
-      const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const jsonStr = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       result = JSON.parse(jsonStr) as GoalValidationResult;
     } catch {
       this.logger.error(`Failed to parse validation JSON: ${raw}`);
-      throw new InternalServerErrorException('Goal validation returned unexpected format');
+      throw new InternalServerErrorException(
+        'Goal validation returned unexpected format',
+      );
     }
 
     // Coerce domain to valid enum value; default to OTHER on unknown
@@ -713,13 +808,16 @@ export class GoalsService {
     }
   }
 
-  private async savePlan(goalId: string, userId: string, plan: BreakdownPlanJson, goalStartDate?: string) {
+  private async savePlan(
+    goalId: string,
+    userId: string,
+    plan: BreakdownPlanJson,
+    goalStartDate?: string,
+  ) {
     const savedPhases = [];
 
     // Resolve goal start date for week window calculation
-    const startDate = goalStartDate
-      ? new Date(goalStartDate)
-      : new Date();
+    const startDate = goalStartDate ? new Date(goalStartDate) : new Date();
     startDate.setUTCHours(0, 0, 0, 0);
     // Snap to the Sunday on or before the start date so all week windows begin on Sunday
     startDate.setUTCDate(startDate.getUTCDate() - startDate.getUTCDay());
@@ -727,7 +825,10 @@ export class GoalsService {
     // Track cumulative day offset across phases to assign week windows
     let cumulativeDays = 0;
     // Map week_number → { week_start, week_end, milestone_count } for weekly_outcomes seeding
-    const weekOutcomeMap = new Map<number, { week_start: Date; week_end: Date; count: number }>();
+    const weekOutcomeMap = new Map<
+      number,
+      { week_start: Date; week_end: Date; count: number }
+    >();
 
     for (const phase of plan.phases) {
       if (phase.phase_number > 52) break;
@@ -759,7 +860,9 @@ export class GoalsService {
       const milestoneInserts = phase.milestones.map((m, idx) => {
         // Position of this milestone within the phase (0.0 – 1.0)
         const fraction = totalMs > 1 ? idx / (totalMs - 1) : 0;
-        const dayOffset = Math.round(phaseStartOffset + fraction * (phase.estimated_duration_days - 1));
+        const dayOffset = Math.round(
+          phaseStartOffset + fraction * (phase.estimated_duration_days - 1),
+        );
 
         const weekNum = Math.floor(dayOffset / 7) + 1;
 
@@ -770,7 +873,11 @@ export class GoalsService {
 
         // Accumulate weekly_outcomes seed data
         if (!weekOutcomeMap.has(weekNum)) {
-          weekOutcomeMap.set(weekNum, { week_start: weekStart, week_end: weekEnd, count: 0 });
+          weekOutcomeMap.set(weekNum, {
+            week_start: weekStart,
+            week_end: weekEnd,
+            count: 0,
+          });
         }
         weekOutcomeMap.get(weekNum)!.count += 1;
 
@@ -804,16 +911,18 @@ export class GoalsService {
 
     // Seed weekly_outcomes — one row per distinct week window
     if (weekOutcomeMap.size > 0) {
-      const outcomeInserts = Array.from(weekOutcomeMap.entries()).map(([weekNum, w]) => ({
-        goal_id: goalId,
-        user_id: userId,
-        week_number: weekNum,
-        week_start: w.week_start.toISOString().slice(0, 10),
-        week_end:   w.week_end.toISOString().slice(0, 10),
-        status: 'pending',
-        milestones_total: w.count,
-        milestones_completed: 0,
-      }));
+      const outcomeInserts = Array.from(weekOutcomeMap.entries()).map(
+        ([weekNum, w]) => ({
+          goal_id: goalId,
+          user_id: userId,
+          week_number: weekNum,
+          week_start: w.week_start.toISOString().slice(0, 10),
+          week_end: w.week_end.toISOString().slice(0, 10),
+          status: 'pending',
+          milestones_total: w.count,
+          milestones_completed: 0,
+        }),
+      );
 
       const { error: woErr } = await this.supabase.admin
         .from('weekly_outcomes')

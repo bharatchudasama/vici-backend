@@ -66,7 +66,7 @@ export function buildGoalBreakdownUserMessage(params: {
   description: string | undefined;
   domain: string;
   subdomain: string | undefined;
-  today: string;          // ISO date e.g. "2026-02-23" — server-authoritative
+  today: string; // ISO date e.g. "2026-02-23" — server-authoritative
   targetDate: string;
   daysUntilDeadline: number;
   userContext: string;
@@ -79,8 +79,17 @@ export function buildGoalBreakdownUserMessage(params: {
     currentMilestoneTitles: string[];
   }>;
 }): string {
-  const { title, description, domain, subdomain, today, targetDate,
-          daysUntilDeadline, userContext, otherActiveGoals } = params;
+  const {
+    title,
+    description,
+    domain,
+    subdomain,
+    today,
+    targetDate,
+    daysUntilDeadline,
+    userContext,
+    otherActiveGoals,
+  } = params;
 
   const constraintsSection: string[] = [];
   if (otherActiveGoals && otherActiveGoals.length > 0) {
@@ -88,9 +97,10 @@ export function buildGoalBreakdownUserMessage(params: {
       '',
       'EXISTING ACTIVE GOALS — treat as hard constraints when designing this plan:',
       ...otherActiveGoals.map((g) => {
-        const msLine = g.currentMilestoneTitles.length > 0
-          ? `\n    Current work: ${g.currentMilestoneTitles.map((t) => `"${t}"`).join(', ')}`
-          : '';
+        const msLine =
+          g.currentMilestoneTitles.length > 0
+            ? `\n    Current work: ${g.currentMilestoneTitles.map((t) => `"${t}"`).join(', ')}`
+            : '';
         return `- "${g.title}" (${g.domain}, deadline: ${g.targetDate}, ~${g.estimatedWeeklyHours}h/week)${msLine}`;
       }),
       '',

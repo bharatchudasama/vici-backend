@@ -28,11 +28,15 @@ export class MediaTool {
     const sandbox = this.sandbox;
     return {
       name: 'pdf_extract',
-      description: 'Extract text and tables from a PDF file stored in user-files.',
+      description:
+        'Extract text and tables from a PDF file stored in user-files.',
       inputSchema: {
         type: 'object',
         properties: {
-          storage_path: { type: 'string', description: 'Storage path of the PDF in user-files bucket' },
+          storage_path: {
+            type: 'string',
+            description: 'Storage path of the PDF in user-files bucket',
+          },
         },
         required: ['storage_path'],
       },
@@ -46,7 +50,9 @@ export class MediaTool {
         const storagePath = params['storage_path'] as string;
 
         if (!storagePath.startsWith(`${context.userId}/`)) {
-          return errorResult('Access denied: file must belong to your user directory.');
+          return errorResult(
+            'Access denied: file must belong to your user directory.',
+          );
         }
 
         const extractCode = `
@@ -67,11 +73,15 @@ except Exception as e:
 `;
 
         try {
-          const result = await sandbox.executeCode(context.userId, context.sessionId, {
-            language: 'python',
-            code: extractCode,
-            input_file_paths: [storagePath],
-          });
+          const result = await sandbox.executeCode(
+            context.userId,
+            context.sessionId,
+            {
+              language: 'python',
+              code: extractCode,
+              input_file_paths: [storagePath],
+            },
+          );
 
           if (result.exit_code !== 0) {
             return errorResult(`PDF extraction failed: ${result.stderr}`);
@@ -106,12 +116,20 @@ except Exception as e:
     const llm = this.llm;
     return {
       name: 'image_analyze',
-      description: 'Analyze an image file using vision AI. Returns a description of the image content.',
+      description:
+        'Analyze an image file using vision AI. Returns a description of the image content.',
       inputSchema: {
         type: 'object',
         properties: {
-          storage_path: { type: 'string', description: 'Storage path of the image in user-files bucket' },
-          question: { type: 'string', description: 'Specific question to answer about the image (optional)' },
+          storage_path: {
+            type: 'string',
+            description: 'Storage path of the image in user-files bucket',
+          },
+          question: {
+            type: 'string',
+            description:
+              'Specific question to answer about the image (optional)',
+          },
         },
         required: ['storage_path'],
       },
@@ -125,7 +143,9 @@ except Exception as e:
         const storagePath = params['storage_path'] as string;
 
         if (!storagePath.startsWith(`${context.userId}/`)) {
-          return errorResult('Access denied: file must belong to your user directory.');
+          return errorResult(
+            'Access denied: file must belong to your user directory.',
+          );
         }
 
         try {
@@ -137,13 +157,15 @@ except Exception as e:
             return errorResult(`Failed to access image: ${error?.message}`);
           }
 
-          const question = (params['question'] as string | undefined)
-            ?? 'Describe what you see in this image in detail.';
+          const question =
+            (params['question'] as string | undefined) ??
+            'Describe what you see in this image in detail.';
 
           const description = await llm.complete({
             taskType: LlmTaskType.INSIGHT_GENERATION,
             userMessage: `[Image URL: ${data.signedUrl}]\n\n${question}`,
-            systemPrompt: 'You are an image analysis assistant. Analyze the image at the provided URL and answer the question.',
+            systemPrompt:
+              'You are an image analysis assistant. Analyze the image at the provided URL and answer the question.',
             maxTokens: 1024,
           });
 

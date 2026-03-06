@@ -63,8 +63,8 @@ RULES:
 export function buildTaskBreakdownMessage(params: {
   goalTitle: string;
   domain: string;
-  weekStart: string;  // e.g. "2026-02-24" (Monday)
-  weekEnd: string;    // e.g. "2026-03-02" (Sunday)
+  weekStart: string; // e.g. "2026-02-24" (Monday)
+  weekEnd: string; // e.g. "2026-03-02" (Sunday)
   milestones: Array<{
     id: string;
     title: string;
@@ -75,7 +75,8 @@ export function buildTaskBreakdownMessage(params: {
   }>;
   userContext?: string;
 }): string {
-  const { goalTitle, domain, weekStart, weekEnd, milestones, userContext } = params;
+  const { goalTitle, domain, weekStart, weekEnd, milestones, userContext } =
+    params;
 
   const milestonesText = milestones
     .map(
@@ -83,7 +84,9 @@ export function buildTaskBreakdownMessage(params: {
         `${i + 1}. [id: ${m.id}] "${m.title}"` +
         (m.description ? `\n   Context: ${m.description}` : '') +
         `\n   Effort: ${m.effort_score}/5` +
-        (m.estimated_duration_minutes ? `, ~${m.estimated_duration_minutes}min total` : '') +
+        (m.estimated_duration_minutes
+          ? `, ~${m.estimated_duration_minutes}min total`
+          : '') +
         (m.energy_level_required ? `, energy: ${m.energy_level_required}` : ''),
     )
     .join('\n\n');
@@ -95,7 +98,9 @@ export function buildTaskBreakdownMessage(params: {
     'Weekly milestone targets to break into tasks/habits:',
     milestonesText,
     '',
-    userContext ? `User context (personalise task suggestions):\n${userContext}` : '',
+    userContext
+      ? `User context (personalise task suggestions):\n${userContext}`
+      : '',
     '',
     'Generate the task/habit breakdown JSON for this week.',
   ]

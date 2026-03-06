@@ -172,42 +172,71 @@ export class LlmRouterService {
 
   // ── Private: Anthropic agentic step ─────────────────────────────────────────
 
-  private async anthropicAgenticStep(request: AgenticCompletionRequest): Promise<AgenticStepResult> {
+  private async anthropicAgenticStep(
+    request: AgenticCompletionRequest,
+  ): Promise<AgenticStepResult> {
     const response = await this.anthropic.messages.create({
       model: ANTHROPIC_CHAT_MODEL,
       max_tokens: request.maxTokens ?? 4096,
       system: request.systemPrompt,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       messages: request.messages as any,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       tools: request.tools as any,
     });
 
     const inputTokens = response.usage?.input_tokens ?? 0;
     const outputTokens = response.usage?.output_tokens ?? 0;
 
-    const assistantContent: AssistantContentBlock[] = response.content.map((block) => {
-      if (block.type === 'text') return { type: 'text' as const, text: block.text };
-      if (block.type === 'tool_use') {
-        return { type: 'tool_use' as const, id: block.id, name: block.name, input: block.input as Record<string, unknown> };
-      }
-      return { type: 'text' as const };
-    });
+    const assistantContent: AssistantContentBlock[] = response.content.map(
+      (block) => {
+        if (block.type === 'text')
+          return { type: 'text' as const, text: block.text };
+        if (block.type === 'tool_use') {
+          return {
+            type: 'tool_use' as const,
+            id: block.id,
+            name: block.name,
+            input: block.input as Record<string, unknown>,
+          };
+        }
+        return { type: 'text' as const };
+      },
+    );
 
     if (response.stop_reason === 'tool_use') {
       const toolCalls = response.content
         .filter((b) => b.type === 'tool_use')
         .map((b) => ({
-          id: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).id,
-          name: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).name,
-          input: (b as { type: 'tool_use'; id: string; name: string; input: unknown }).input as Record<string, unknown>,
+          id: (
+            b as { type: 'tool_use'; id: string; name: string; input: unknown }
+          ).id,
+          name: (
+            b as { type: 'tool_use'; id: string; name: string; input: unknown }
+          ).name,
+          input: (
+            b as { type: 'tool_use'; id: string; name: string; input: unknown }
+          ).input as Record<string, unknown>,
         }));
-      return { stop_reason: 'tool_use', tool_calls: toolCalls, assistant_content: assistantContent, input_tokens: inputTokens, output_tokens: outputTokens };
+      return {
+        stop_reason: 'tool_use',
+        tool_calls: toolCalls,
+        assistant_content: assistantContent,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      };
     }
 
     const textBlock = response.content.find((b) => b.type === 'text');
     const text = textBlock?.type === 'text' ? textBlock.text : '';
-    return { stop_reason: response.stop_reason === 'max_tokens' ? 'max_tokens' : 'end_turn', text, assistant_content: assistantContent, input_tokens: inputTokens, output_tokens: outputTokens };
+    return {
+      stop_reason:
+        response.stop_reason === 'max_tokens' ? 'max_tokens' : 'end_turn',
+      text,
+      assistant_content: assistantContent,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    };
   }
 
   // ── Private: OpenAI agentic step ─────────────────────────────────────────────
@@ -215,11 +244,17 @@ export class LlmRouterService {
   // Converts Anthropic message format ↔ OpenAI message format transparently.
   // Messages are stored in Anthropic format in DB; conversion is in-flight only.
 
-  private async openaiAgenticStep(request: AgenticCompletionRequest): Promise<AgenticStepResult> {
+  private async openaiAgenticStep(
+    request: AgenticCompletionRequest,
+  ): Promise<AgenticStepResult> {
     // 1. Convert Anthropic tool definitions → OpenAI function tools
     const openaiTools = request.tools.map((t) => ({
       type: 'function' as const,
-      function: { name: t.name, description: t.description, parameters: t.input_schema },
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.input_schema,
+      },
     }));
 
     // 2. Convert Anthropic messages → OpenAI messages
@@ -234,13 +269,21 @@ export class LlmRouterService {
           openaiMessages.push({ role: 'user', content: msg.content });
         } else {
           // Tool result blocks → individual OpenAI tool messages
-          const blocks = msg.content as AssistantContentBlock[];
+          const blocks = msg.content;
           for (const block of blocks) {
             if (block.type === 'tool_result') {
               const text = Array.isArray(block.content)
-                ? (block.content as Array<{ text?: string }>).map((c) => c.text ?? '').join('\n')
-                : (typeof block.content === 'string' ? block.content : '');
-              openaiMessages.push({ role: 'tool', tool_call_id: block.tool_use_id ?? block.id ?? 'unknown', content: text });
+                ? (block.content as Array<{ text?: string }>)
+                    .map((c) => c.text ?? '')
+                    .join('\n')
+                : typeof block.content === 'string'
+                  ? block.content
+                  : '';
+              openaiMessages.push({
+                role: 'tool',
+                tool_call_id: block.tool_use_id ?? block.id ?? 'unknown',
+                content: text,
+              });
             } else if (block.type === 'text' && block.text) {
               openaiMessages.push({ role: 'user', content: block.text });
             }
@@ -248,8 +291,18 @@ export class LlmRouterService {
         }
       } else if (msg.role === 'assistant') {
         const blocks = msg.content as AssistantContentBlock[];
-        const textParts = blocks.filter((b) => b.type === 'text' && b.text).map((b) => b.text ?? '').join('');
-        const toolUseBlocks = blocks.filter((b) => b.type === 'tool_use') as Array<{ type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }>;
+        const textParts = blocks
+          .filter((b) => b.type === 'text' && b.text)
+          .map((b) => b.text ?? '')
+          .join('');
+        const toolUseBlocks = blocks.filter(
+          (b) => b.type === 'tool_use',
+        ) as Array<{
+          type: 'tool_use';
+          id: string;
+          name: string;
+          input: Record<string, unknown>;
+        }>;
 
         if (toolUseBlocks.length > 0) {
           openaiMessages.push({
@@ -272,7 +325,9 @@ export class LlmRouterService {
       model: OPENAI_CHAT_MODEL,
       max_tokens: request.maxTokens ?? 4096,
       messages: openaiMessages,
-      ...(openaiTools.length > 0 ? { tools: openaiTools, tool_choice: 'auto' as const } : {}),
+      ...(openaiTools.length > 0
+        ? { tools: openaiTools, tool_choice: 'auto' as const }
+        : {}),
     });
 
     const choice = response.choices[0];
@@ -288,30 +343,52 @@ export class LlmRouterService {
     }
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const fn = (tc as any).function as { name: string; arguments: string } | undefined;
+        const fn = (tc as any).function as
+          | { name: string; arguments: string }
+          | undefined;
         if (!fn) continue;
         let input: Record<string, unknown> = {};
-        try { input = JSON.parse(fn.arguments) as Record<string, unknown>; } catch { /* ignore */ }
-        assistantContent.push({ type: 'tool_use', id: tc.id, name: fn.name, input });
+        try {
+          input = JSON.parse(fn.arguments) as Record<string, unknown>;
+        } catch {
+          /* ignore */
+        }
+        assistantContent.push({
+          type: 'tool_use',
+          id: tc.id,
+          name: fn.name,
+          input,
+        });
       }
     }
 
     // 5. Build result
     if (choice.finish_reason === 'tool_calls') {
       const toolCalls = (choice.message.tool_calls ?? []).map((tc) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const fn = (tc as any).function as { name: string; arguments: string } | undefined;
+        const fn = (tc as any).function as
+          | { name: string; arguments: string }
+          | undefined;
         let input: Record<string, unknown> = {};
-        try { input = JSON.parse(fn?.arguments ?? '{}') as Record<string, unknown>; } catch { /* ignore */ }
+        try {
+          input = JSON.parse(fn?.arguments ?? '{}') as Record<string, unknown>;
+        } catch {
+          /* ignore */
+        }
         return { id: tc.id, name: fn?.name ?? 'unknown', input };
       });
-      return { stop_reason: 'tool_use', tool_calls: toolCalls, assistant_content: assistantContent, input_tokens: inputTokens, output_tokens: outputTokens };
+      return {
+        stop_reason: 'tool_use',
+        tool_calls: toolCalls,
+        assistant_content: assistantContent,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      };
     }
 
     const text = choice.message.content ?? '';
     return {
-      stop_reason: choice.finish_reason === 'length' ? 'max_tokens' : 'end_turn',
+      stop_reason:
+        choice.finish_reason === 'length' ? 'max_tokens' : 'end_turn',
       text,
       assistant_content: assistantContent,
       input_tokens: inputTokens,

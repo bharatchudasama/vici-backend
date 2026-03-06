@@ -1,4 +1,14 @@
-import { IsString, IsOptional, IsIn, IsBoolean, IsInt, Min, Max, MinLength, MaxLength } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsIn,
+  IsBoolean,
+  IsInt,
+  Min,
+  Max,
+  MinLength,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateCohortDto {
   @IsString()

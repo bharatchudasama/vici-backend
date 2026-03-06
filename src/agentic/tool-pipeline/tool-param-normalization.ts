@@ -21,7 +21,9 @@ export function wrapToolParamNormalization(tool: AgentTool): AgentTool {
       const normalized: Record<string, unknown> = {};
 
       for (const [key, value] of Object.entries(params)) {
-        const propSchema = schema.properties[key] as Record<string, unknown> | undefined;
+        const propSchema = schema.properties[key] as
+          | Record<string, unknown>
+          | undefined;
         const expectedType = propSchema?.['type'];
 
         if (expectedType === 'number' && typeof value === 'string') {

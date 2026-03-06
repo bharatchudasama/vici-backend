@@ -9,16 +9,12 @@ import { ConstraintService } from './constraint.service.js';
 
 @Module({
   imports: [
-    AuthModule,  // provides AuthGuard
-    LlmModule,   // provides LlmRouterService
+    AuthModule, // provides AuthGuard
+    LlmModule, // provides LlmRouterService
     CalendarModule, // provides CalendarService
   ],
   controllers: [ReshufflingController],
-  providers: [
-    ReshufflingService,
-    StagnationService,
-    ConstraintService,
-  ],
+  providers: [ReshufflingService, StagnationService, ConstraintService],
   exports: [ReshufflingService],
 })
 export class ReshufflingModule {}

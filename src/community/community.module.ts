@@ -35,8 +35,8 @@ import { NotificationController } from './notification.controller.js';
  */
 @Module({
   imports: [
-    LlmModule,    // Provides LlmRouterService (embeddings + TAG_EXTRACTION)
-    AuthModule,   // Provides SupabaseAuthGuard
+    LlmModule, // Provides LlmRouterService (embeddings + TAG_EXTRACTION)
+    AuthModule, // Provides SupabaseAuthGuard
   ],
   controllers: [
     MatchingController,
@@ -48,7 +48,7 @@ import { NotificationController } from './notification.controller.js';
     NotificationController,
   ],
   providers: [
-    NotificationService,  // No deps on other community services — declare first
+    NotificationService, // No deps on other community services — declare first
     CohortService,
     CircleService,
     MatchingService,
@@ -57,6 +57,11 @@ import { NotificationController } from './notification.controller.js';
     FeedInteractionService,
     SeedService,
   ],
-  exports: [MatchProfileBuilderService, FeedService, CohortService, FeedInteractionService],
+  exports: [
+    MatchProfileBuilderService,
+    FeedService,
+    CohortService,
+    FeedInteractionService,
+  ],
 })
 export class CommunityModule {}

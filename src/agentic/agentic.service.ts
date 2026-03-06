@@ -115,7 +115,10 @@ export class AgenticService {
     return (data ?? []) as AgenticTaskRow[];
   }
 
-  async approve(agenticTaskId: string, userId: string): Promise<AgenticTaskRow> {
+  async approve(
+    agenticTaskId: string,
+    userId: string,
+  ): Promise<AgenticTaskRow> {
     const task = await this.findById(agenticTaskId);
 
     if (task.user_id !== userId) {

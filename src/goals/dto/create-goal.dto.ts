@@ -30,6 +30,9 @@ export class CreateGoalDto {
    * fall back to 90 days from today.
    */
   @IsOptional()
-  @IsDateString({}, { message: 'target_date must be a valid ISO date (YYYY-MM-DD)' })
+  @IsDateString(
+    {},
+    { message: 'target_date must be a valid ISO date (YYYY-MM-DD)' },
+  )
   target_date?: string;
 }

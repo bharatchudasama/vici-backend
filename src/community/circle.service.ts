@@ -42,7 +42,9 @@ export class CircleService {
       .maybeSingle();
 
     if (existing) {
-      this.logger.log(`Circle for match ${matchId} already exists — skipping creation`);
+      this.logger.log(
+        `Circle for match ${matchId} already exists — skipping creation`,
+      );
       return existing as CircleRow;
     }
 
@@ -54,7 +56,9 @@ export class CircleService {
       .single();
 
     if (circleErr || !circle) {
-      throw new BadRequestException(`Failed to create circle: ${circleErr?.message ?? 'unknown'}`);
+      throw new BadRequestException(
+        `Failed to create circle: ${circleErr?.message ?? 'unknown'}`,
+      );
     }
 
     const newCircle = circle as CircleRow;
@@ -93,20 +97,27 @@ export class CircleService {
 
     const seekerGoalTitle =
       seekerGoalResult.status === 'fulfilled'
-        ? ((seekerGoalResult.value.data as { title?: string } | null)?.title ?? 'their goal')
+        ? ((seekerGoalResult.value.data as { title?: string } | null)?.title ??
+          'their goal')
         : 'their goal';
 
     const matchedDoc =
       matchedProfileResult.status === 'fulfilled'
-        ? ((matchedProfileResult.value.data as { profile_document?: Record<string, unknown> } | null)
-            ?.profile_document ?? {})
+        ? ((
+            matchedProfileResult.value.data as {
+              profile_document?: Record<string, unknown>;
+            } | null
+          )?.profile_document ?? {})
         : {};
     const matchedDisplayName =
-      (matchedDoc['display_name'] as string) ?? (matchedDoc['name'] as string) ?? 'your connection';
+      (matchedDoc['display_name'] as string) ??
+      (matchedDoc['name'] as string) ??
+      'your connection';
 
     const completedMilestone =
       matchedMilestoneResult.status === 'fulfilled'
-        ? ((matchedMilestoneResult.value.data as { title?: string } | null)?.title ?? null)
+        ? ((matchedMilestoneResult.value.data as { title?: string } | null)
+            ?.title ?? null)
         : null;
 
     // Also fetch seeker display name
@@ -117,10 +128,15 @@ export class CircleService {
       .maybeSingle();
 
     const seekerDoc =
-      (seekerProfileData as { profile_document?: Record<string, unknown> } | null)
-        ?.profile_document ?? {};
+      (
+        seekerProfileData as {
+          profile_document?: Record<string, unknown>;
+        } | null
+      )?.profile_document ?? {};
     const seekerDisplayName =
-      (seekerDoc['display_name'] as string) ?? (seekerDoc['name'] as string) ?? 'Your connection';
+      (seekerDoc['display_name'] as string) ??
+      (seekerDoc['name'] as string) ??
+      'Your connection';
 
     // 5. Insert system intro message
     const introMessage = completedMilestone
@@ -154,7 +170,9 @@ export class CircleService {
       ]);
     });
 
-    this.logger.log(`DM circle created: ${newCircle.circle_id} for match ${matchId}`);
+    this.logger.log(
+      `DM circle created: ${newCircle.circle_id} for match ${matchId}`,
+    );
     return newCircle;
   }
 
@@ -168,15 +186,20 @@ export class CircleService {
       .single();
 
     if (error || !circle) {
-      throw new BadRequestException(`Failed to create circle: ${error?.message ?? 'unknown'}`);
+      throw new BadRequestException(
+        `Failed to create circle: ${error?.message ?? 'unknown'}`,
+      );
     }
 
     const newCircle = circle as CircleRow;
     const memberIds = [...new Set([userId, ...dto.member_ids])];
 
-    await this.supabase.admin
-      .from('circle_members')
-      .insert(memberIds.map((uid) => ({ circle_id: newCircle.circle_id, user_id: uid })));
+    await this.supabase.admin.from('circle_members').insert(
+      memberIds.map((uid) => ({
+        circle_id: newCircle.circle_id,
+        user_id: uid,
+      })),
+    );
 
     // Notify invited members (not the creator)
     const invitedIds = dto.member_ids.filter((id) => id !== userId);
@@ -187,7 +210,9 @@ export class CircleService {
             uid,
             'circle_message',
             `You've been added to a group circle`,
-            dto.name ? `Circle: "${dto.name}"` : 'You were added to a new group conversation.',
+            dto.name
+              ? `Circle: "${dto.name}"`
+              : 'You were added to a new group conversation.',
             { circle_id: newCircle.circle_id },
           ),
         ),
@@ -197,7 +222,11 @@ export class CircleService {
     return newCircle;
   }
 
-  async addMember(requestingUserId: string, circleId: string, newMemberId: string): Promise<void> {
+  async addMember(
+    requestingUserId: string,
+    circleId: string,
+    newMemberId: string,
+  ): Promise<void> {
     const circle = await this.getCircleOrThrow(circleId);
 
     if (circle.is_dm) {
@@ -219,7 +248,9 @@ export class CircleService {
         newMemberId,
         'circle_message',
         `You've been added to a circle`,
-        circle.name ? `Circle: "${circle.name}"` : 'You were added to a conversation.',
+        circle.name
+          ? `Circle: "${circle.name}"`
+          : 'You were added to a conversation.',
         { circle_id: circleId },
       );
     });
@@ -236,7 +267,9 @@ export class CircleService {
 
     if (memberErr || !memberRows || memberRows.length === 0) return [];
 
-    const circleIds = (memberRows as Array<{ circle_id: string }>).map((r) => r.circle_id);
+    const circleIds = (memberRows as Array<{ circle_id: string }>).map(
+      (r) => r.circle_id,
+    );
 
     // Fetch circle details
     const { data: circles } = await this.supabase.admin
@@ -247,7 +280,10 @@ export class CircleService {
     if (!circles || circles.length === 0) return [];
 
     // Fetch last message per circle
-    const lastMessageMap = new Map<string, { content: string; created_at: string }>();
+    const lastMessageMap = new Map<
+      string,
+      { content: string; created_at: string }
+    >();
     for (const cid of circleIds) {
       const { data: msgs } = await this.supabase.admin
         .from('circle_messages')
@@ -271,7 +307,9 @@ export class CircleService {
         .select('user_id')
         .eq('circle_id', circle.circle_id);
 
-      const memberIds = (membersData ?? []).map((m: { user_id: string }) => m.user_id);
+      const memberIds = (membersData ?? []).map(
+        (m: { user_id: string }) => m.user_id,
+      );
       const memberCount = memberIds.length;
 
       let displayName: string | null = null;
@@ -286,8 +324,12 @@ export class CircleService {
             .eq('user_id', otherUserId)
             .maybeSingle();
           const doc =
-            (prof as { profile_document?: Record<string, unknown> } | null)?.profile_document ?? {};
-          displayName = (doc['display_name'] as string) ?? (doc['name'] as string) ?? 'Anonymous';
+            (prof as { profile_document?: Record<string, unknown> } | null)
+              ?.profile_document ?? {};
+          displayName =
+            (doc['display_name'] as string) ??
+            (doc['name'] as string) ??
+            'Anonymous';
         }
       }
 
@@ -367,7 +409,9 @@ export class CircleService {
       .single();
 
     if (error || !data) {
-      throw new BadRequestException(`Failed to send message: ${error?.message ?? 'unknown'}`);
+      throw new BadRequestException(
+        `Failed to send message: ${error?.message ?? 'unknown'}`,
+      );
     }
 
     const message = data as CircleMessageRow;
@@ -396,7 +440,10 @@ export class CircleService {
     return data as CircleRow;
   }
 
-  private async verifyMembership(userId: string, circleId: string): Promise<void> {
+  private async verifyMembership(
+    userId: string,
+    circleId: string,
+  ): Promise<void> {
     const { data } = await this.supabase.admin
       .from('circle_members')
       .select('user_id')

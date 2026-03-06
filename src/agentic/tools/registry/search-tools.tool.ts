@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentTool, AgentToolResult } from '../agent-tool.types.js';
 import { textResult, errorResult } from '../agent-tool.types.js';
-import type { AgentContext, ToolRegistrySearchResult } from '../../interfaces/agentic.interface.js';
+import type {
+  AgentContext,
+  ToolRegistrySearchResult,
+} from '../../interfaces/agentic.interface.js';
 import { SupabaseService } from '../../../supabase/supabase.service.js';
 import { LlmRouterService } from '../../../llm/llm-router.service.js';
 
@@ -32,7 +35,8 @@ export class SearchToolsTool {
         properties: {
           query: {
             type: 'string',
-            description: 'What you are trying to do (e.g., "extract text from PDF", "create Excel report")',
+            description:
+              'What you are trying to do (e.g., "extract text from PDF", "create Excel report")',
           },
           limit: { type: 'number', description: 'Max results (default: 5)' },
         },
@@ -45,7 +49,10 @@ export class SearchToolsTool {
         _context: AgentContext,
       ): Promise<AgentToolResult> {
         const query = params['query'] as string;
-        const limit = Math.min(10, (params['limit'] as number | undefined) ?? 5);
+        const limit = Math.min(
+          10,
+          (params['limit'] as number | undefined) ?? 5,
+        );
 
         try {
           const embedding = await llm.embed(query);
@@ -68,8 +75,9 @@ export class SearchToolsTool {
             );
           }
 
-          const lines = results.map((r) =>
-            `**${r.tool_name}** (score: ${r.final_score.toFixed(2)})\n  ${r.description}\n  Reversible: ${r.is_reversible ? 'yes' : 'NO — requires approval'}`,
+          const lines = results.map(
+            (r) =>
+              `**${r.tool_name}** (score: ${r.final_score.toFixed(2)})\n  ${r.description}\n  Reversible: ${r.is_reversible ? 'yes' : 'NO — requires approval'}`,
           );
 
           return textResult(

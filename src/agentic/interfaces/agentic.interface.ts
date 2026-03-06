@@ -1,6 +1,12 @@
 // ── Intent + Planning types (Phase A-C) ──────────────────────────────────────
 
-export type DeliverableFormat = 'document' | 'email' | 'code' | 'data' | 'action' | 'answer';
+export type DeliverableFormat =
+  | 'document'
+  | 'email'
+  | 'code'
+  | 'data'
+  | 'action'
+  | 'answer';
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type TaskComplexity = 1 | 2 | 3;
 
@@ -20,11 +26,11 @@ export interface TaskIntent {
 export interface TaskGraphNode {
   node_id: string;
   label: string;
-  depends_on: string[];            // node_ids that must complete first
-  capability: string;              // required capability name
-  tool_hint?: string;              // preferred tool name
+  depends_on: string[]; // node_ids that must complete first
+  capability: string; // required capability name
+  tool_hint?: string; // preferred tool name
   risk_tier: 0 | 1 | 2 | 3;
-  is_deliverable: boolean;         // true = critic checks this output
+  is_deliverable: boolean; // true = critic checks this output
   estimated_tokens?: number;
 }
 
@@ -32,16 +38,16 @@ export interface TaskGraphNode {
 export interface TaskGraph {
   goal: string;
   nodes: TaskGraphNode[];
-  parallel_groups?: string[][];    // groups that can run concurrently (Phase C)
+  parallel_groups?: string[][]; // groups that can run concurrently (Phase C)
 }
 
 /** Critic verification result */
 export interface CriticResult {
   passed: boolean;
-  score: number;                   // 0–1
+  score: number; // 0–1
   issues: string[];
-  patch_plan: string;              // instruction for next attempt
-  attempt: number;                 // which retry this is
+  patch_plan: string; // instruction for next attempt
+  attempt: number; // which retry this is
 }
 
 /** Capability route decision */
@@ -55,7 +61,7 @@ export type RouteDecision =
 export interface DiscoveryCandidate {
   name: string;
   description: string;
-  install_cmd?: string;            // e.g. "pip install pdfplumber"
+  install_cmd?: string; // e.g. "pip install pdfplumber"
   language: 'python' | 'node';
   source: 'npm' | 'pypi' | 'skills_sh' | 'internal' | 'llm';
   relevance_score: number;
@@ -143,7 +149,12 @@ export type AgenticStructuredOutput =
 
 // ── Artifact (reversible output produced during agent loop) ──────────────────
 
-export type AgentArtifactType = 'document' | 'email_draft' | 'code' | 'data' | 'file';
+export type AgentArtifactType =
+  | 'document'
+  | 'email_draft'
+  | 'code'
+  | 'data'
+  | 'file';
 
 export interface AgentArtifact {
   id: string;
@@ -204,7 +215,7 @@ export interface AgentSessionRow {
 }
 
 export interface ToolCallHistoryEntry {
-  hash: string;       // SHA256 of tool_name+JSON(params)
+  hash: string; // SHA256 of tool_name+JSON(params)
   tool_name: string;
   timestamp: string;
 }
@@ -213,7 +224,7 @@ export interface PendingApprovalRequest {
   tool_name: string;
   tool_call_id: string;
   params: Record<string, unknown>;
-  preview: string;  // human-readable summary of what will happen
+  preview: string; // human-readable summary of what will happen
   session_id: string;
 }
 
@@ -411,6 +422,7 @@ export interface AgentContext {
   goalId?: string;
   taskId?: string;
   permissions: AgenticPermissions;
+  agentEmailHandle?: string; // e.g. "rudra" → sends from rudra@assistant.vici.to
 }
 
 // ── Tool registry row ─────────────────────────────────────────────────────────

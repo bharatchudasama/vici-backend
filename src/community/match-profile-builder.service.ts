@@ -6,7 +6,10 @@ import {
   TAG_EXTRACTION_SYSTEM,
   buildTagExtractionUserMessage,
 } from './prompts/tag-extraction.prompt.js';
-import type { MatchProfileUpsert, TopSkillDomain } from './interfaces/match-profile.interface.js';
+import type {
+  MatchProfileUpsert,
+  TopSkillDomain,
+} from './interfaces/match-profile.interface.js';
 
 interface GoalRow {
   id: string;
@@ -104,7 +107,10 @@ export class MatchProfileBuilderService {
       const bio = this.extractBio(publicProfileResult);
       const allGoals = this.extractData<GoalRow[]>(allGoalsResult, []);
       const skills = this.extractData<SkillRow[]>(skillsResult, []);
-      const existingProfile = this.extractData<{ expertise_text: string | null; needs_text: string | null } | null>(existingProfileResult, null);
+      const existingProfile = this.extractData<{
+        expertise_text: string | null;
+        needs_text: string | null;
+      } | null>(existingProfileResult, null);
 
       // ── 2. Separate active vs completed goals ───────────────────────────
       const activeGoals = allGoals.filter((g) => g.status === 'active');
@@ -124,8 +130,11 @@ export class MatchProfileBuilderService {
           .order('phase_number', { ascending: true });
 
         if (phases && phases.length > 0) {
-          const activePhase = (phases as Array<PhaseRow & { milestones: MilestoneRow[] }>)
-            .find((p) => p.status === 'active') ?? (phases as Array<PhaseRow & { milestones: MilestoneRow[] }>)[0];
+          const activePhase =
+            (phases as Array<PhaseRow & { milestones: MilestoneRow[] }>).find(
+              (p) => p.status === 'active',
+            ) ??
+            (phases as Array<PhaseRow & { milestones: MilestoneRow[] }>)[0];
 
           if (activePhase) {
             currentPhaseTitle = activePhase.title;
@@ -150,7 +159,9 @@ export class MatchProfileBuilderService {
         .limit(20);
 
       if (completedMilestones) {
-        completedMilestoneTitles = completedMilestones.map((m: { title: string }) => m.title);
+        completedMilestoneTitles = completedMilestones.map(
+          (m: { title: string }) => m.title,
+        );
         completedMilestoneCount = completedMilestones.length;
       }
 
@@ -178,25 +189,34 @@ export class MatchProfileBuilderService {
       const needsExpertiseEmbed = expertiseText !== prevExpertise;
       const needsNeedsEmbed = needsText !== prevNeeds;
 
-      const [expertiseEmbedResult, needsEmbedResult, expertiseTagsResult, needsTagsResult] =
-        await Promise.allSettled([
-          needsExpertiseEmbed && expertiseText
-            ? this.llm.embed(expertiseText)
-            : Promise.resolve(null),
-          needsNeedsEmbed && needsText
-            ? this.llm.embed(needsText)
-            : Promise.resolve(null),
-          expertiseText
-            ? this.extractTags(expertiseText)
-            : Promise.resolve([]),
-          needsText
-            ? this.extractTags(needsText)
-            : Promise.resolve([]),
-        ]);
+      const [
+        expertiseEmbedResult,
+        needsEmbedResult,
+        expertiseTagsResult,
+        needsTagsResult,
+      ] = await Promise.allSettled([
+        needsExpertiseEmbed && expertiseText
+          ? this.llm.embed(expertiseText)
+          : Promise.resolve(null),
+        needsNeedsEmbed && needsText
+          ? this.llm.embed(needsText)
+          : Promise.resolve(null),
+        expertiseText ? this.extractTags(expertiseText) : Promise.resolve([]),
+        needsText ? this.extractTags(needsText) : Promise.resolve([]),
+      ]);
 
-      const expertiseEmbedding = this.extractData<number[] | null>(expertiseEmbedResult, null);
-      const needsEmbedding = this.extractData<number[] | null>(needsEmbedResult, null);
-      const experienceTags = this.extractData<string[]>(expertiseTagsResult, []);
+      const expertiseEmbedding = this.extractData<number[] | null>(
+        expertiseEmbedResult,
+        null,
+      );
+      const needsEmbedding = this.extractData<number[] | null>(
+        needsEmbedResult,
+        null,
+      );
+      const experienceTags = this.extractData<string[]>(
+        expertiseTagsResult,
+        [],
+      );
       const targetTags = this.extractData<string[]>(needsTagsResult, []);
 
       // ── 7. Build top_skill_domains (top 5) ──────────────────────────────
@@ -241,17 +261,21 @@ export class MatchProfileBuilderService {
         .upsert(upsertData, { onConflict: 'user_id' });
 
       if (error) {
-        this.logger.error(`match_profiles upsert failed for user ${userId}: ${error.message}`);
+        this.logger.error(
+          `match_profiles upsert failed for user ${userId}: ${error.message}`,
+        );
       } else {
         this.logger.log(
           `match_profiles rebuilt for user ${userId} — ` +
-          `expertise_text_len=${expertiseText?.length ?? 0}, ` +
-          `needs_text_len=${needsText?.length ?? 0}, ` +
-          `experience_tags=${experienceTags.length}, target_tags=${targetTags.length}`,
+            `expertise_text_len=${expertiseText?.length ?? 0}, ` +
+            `needs_text_len=${needsText?.length ?? 0}, ` +
+            `experience_tags=${experienceTags.length}, target_tags=${targetTags.length}`,
         );
       }
     } catch (err) {
-      this.logger.error(`rebuildProfile failed for user ${userId}: ${String(err)}`);
+      this.logger.error(
+        `rebuildProfile failed for user ${userId}: ${String(err)}`,
+      );
     }
   }
 
@@ -269,13 +293,18 @@ export class MatchProfileBuilderService {
 
     if (completedGoals.length > 0) {
       const goalStrs = completedGoals
-        .map((g) => `"${g.title}" (${g.domain}${g.subdomain ? ` / ${g.subdomain}` : ''})`)
+        .map(
+          (g) =>
+            `"${g.title}" (${g.domain}${g.subdomain ? ` / ${g.subdomain}` : ''})`,
+        )
         .join(', ');
       parts.push(`Completed goals: ${goalStrs}.`);
     }
 
     if (completedMilestoneTitles.length > 0) {
-      parts.push(`Completed milestones: ${completedMilestoneTitles.join(', ')}.`);
+      parts.push(
+        `Completed milestones: ${completedMilestoneTitles.join(', ')}.`,
+      );
     }
 
     if (skills.length > 0) {
@@ -323,7 +352,10 @@ export class MatchProfileBuilderService {
         maxTokens: 256,
       });
 
-      const cleaned = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const cleaned = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       const tags = JSON.parse(cleaned) as string[];
       return Array.isArray(tags) ? tags.slice(0, 15) : [];
     } catch (err) {
@@ -332,15 +364,23 @@ export class MatchProfileBuilderService {
     }
   }
 
-  private extractBio(result: PromiseSettledResult<{ data: PublicProfileRow | null; error: unknown }>): string {
+  private extractBio(
+    result: PromiseSettledResult<{
+      data: PublicProfileRow | null;
+      error: unknown;
+    }>,
+  ): string {
     if (result.status !== 'fulfilled') return '';
     const data = result.value?.data;
     if (!data) return '';
-    const doc = data.profile_document as Record<string, unknown>;
+    const doc = data.profile_document;
     return (doc['bio'] as string) ?? (doc['about'] as string) ?? '';
   }
 
-  private extractData<T>(result: PromiseSettledResult<unknown>, fallback: T): T {
+  private extractData<T>(
+    result: PromiseSettledResult<unknown>,
+    fallback: T,
+  ): T {
     if (result.status !== 'fulfilled') return fallback;
     const value = result.value as { data?: unknown } | null | undefined;
     if (value && typeof value === 'object' && 'data' in value) {

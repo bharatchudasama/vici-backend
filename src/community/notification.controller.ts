@@ -28,7 +28,10 @@ export class NotificationController {
     @Query('limit') limit?: string,
   ) {
     const onlyUnread = unreadOnly === 'true';
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '20', 10) || 20, 1),
+      100,
+    );
     return this.notificationService.listForUser(user.id, onlyUnread, pageLimit);
   }
 

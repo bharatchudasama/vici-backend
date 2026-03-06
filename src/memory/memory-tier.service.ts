@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { MemoryTier, MemorySourceType, ExtractedFact } from './interfaces/memory.interface.js';
+import type {
+  MemoryTier,
+  MemorySourceType,
+  ExtractedFact,
+} from './interfaces/memory.interface.js';
 
 // Days until expiry per tier
 const EXPIRY_DAYS: Record<Exclude<MemoryTier, 'core'>, number> = {
@@ -49,9 +53,17 @@ export class MemoryTierService {
    * Rule-based density gate — avoids LLM cost for obviously low-value content.
    * Returns true (should skip) when content is trivial.
    */
-  shouldSkip(content: string, sourceType: MemorySourceType): { skip: boolean; reason?: string } {
+  shouldSkip(
+    content: string,
+    sourceType: MemorySourceType,
+  ): { skip: boolean; reason?: string } {
     // Always process these source types
-    const alwaysProcess: MemorySourceType[] = ['goal_created', 'milestone', 'profile_update', 'goal_completed'];
+    const alwaysProcess: MemorySourceType[] = [
+      'goal_created',
+      'milestone',
+      'profile_update',
+      'goal_completed',
+    ];
     if (alwaysProcess.includes(sourceType)) return { skip: false };
 
     const wordCount = content.trim().split(/\s+/).length;

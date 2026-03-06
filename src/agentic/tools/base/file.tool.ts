@@ -21,12 +21,19 @@ export class FileTool {
   private fileReadTool(): AgentTool {
     return {
       name: 'file_read',
-      description: 'Read the text content of a file stored in Supabase Storage (user-files bucket).',
+      description:
+        'Read the text content of a file stored in Supabase Storage (user-files bucket).',
       inputSchema: {
         type: 'object',
         properties: {
-          storage_path: { type: 'string', description: 'Storage path like userId/uploads/file.txt' },
-          bucket: { type: 'string', description: 'Bucket name, default: user-files' },
+          storage_path: {
+            type: 'string',
+            description: 'Storage path like userId/uploads/file.txt',
+          },
+          bucket: {
+            type: 'string',
+            description: 'Bucket name, default: user-files',
+          },
         },
         required: ['storage_path'],
       },
@@ -42,12 +49,16 @@ export class FileTool {
 
         // Security: path must belong to this user
         if (!storagePath.startsWith(`${context.userId}/`)) {
-          return errorResult('Access denied: file path must belong to your user directory.');
+          return errorResult(
+            'Access denied: file path must belong to your user directory.',
+          );
         }
 
         try {
           // Get a signed URL and fetch the content
-          const { data, error } = await (this as unknown as FileTool).supabase.admin.storage
+          const { data, error } = await (
+            this as unknown as FileTool
+          ).supabase.admin.storage
             .from(bucket)
             .createSignedUrl(storagePath, 60);
 
@@ -57,7 +68,9 @@ export class FileTool {
 
           const response = await fetch(data.signedUrl);
           if (!response.ok) {
-            return errorResult(`Failed to fetch file content: HTTP ${response.status}`);
+            return errorResult(
+              `Failed to fetch file content: HTTP ${response.status}`,
+            );
           }
 
           const text = await response.text();
@@ -73,13 +86,20 @@ export class FileTool {
     const supabase = this.supabase;
     return {
       name: 'file_write',
-      description: 'Write text content to a file in Supabase Storage (agentic-outputs bucket).',
+      description:
+        'Write text content to a file in Supabase Storage (agentic-outputs bucket).',
       inputSchema: {
         type: 'object',
         properties: {
-          filename: { type: 'string', description: 'Filename to save (e.g., report.md)' },
+          filename: {
+            type: 'string',
+            description: 'Filename to save (e.g., report.md)',
+          },
           content: { type: 'string', description: 'Text content to write' },
-          mime_type: { type: 'string', description: 'MIME type, default: text/plain' },
+          mime_type: {
+            type: 'string',
+            description: 'MIME type, default: text/plain',
+          },
         },
         required: ['filename', 'content'],
       },
@@ -90,9 +110,13 @@ export class FileTool {
         params: Record<string, unknown>,
         context: AgentContext,
       ) {
-        const filename = (params['filename'] as string).replace(/[^a-zA-Z0-9._-]/g, '_');
+        const filename = (params['filename'] as string).replace(
+          /[^a-zA-Z0-9._-]/g,
+          '_',
+        );
         const content = params['content'] as string;
-        const mimeType = (params['mime_type'] as string | undefined) ?? 'text/plain';
+        const mimeType =
+          (params['mime_type'] as string | undefined) ?? 'text/plain';
         const storagePath = `${context.userId}/${context.sessionId}/${Date.now()}-${filename}`;
 
         try {
@@ -102,7 +126,10 @@ export class FileTool {
 
           const { error } = await supabase.admin.storage
             .from('agentic-outputs')
-            .upload(storagePath, uint8, { contentType: mimeType, upsert: true });
+            .upload(storagePath, uint8, {
+              contentType: mimeType,
+              upsert: true,
+            });
 
           if (error) {
             return errorResult(`file_write failed: ${error.message}`);
@@ -124,7 +151,10 @@ export class FileTool {
       inputSchema: {
         type: 'object',
         properties: {
-          prefix: { type: 'string', description: 'Sub-directory prefix to list (optional)' },
+          prefix: {
+            type: 'string',
+            description: 'Sub-directory prefix to list (optional)',
+          },
         },
         required: [],
       },
@@ -149,7 +179,9 @@ export class FileTool {
           }
 
           const files = (data ?? []).map((f) => `${prefix}/${f.name}`);
-          return textResult(files.length ? files.join('\n') : 'No files found.');
+          return textResult(
+            files.length ? files.join('\n') : 'No files found.',
+          );
         } catch (err) {
           return errorResult(`file_list failed: ${(err as Error).message}`);
         }

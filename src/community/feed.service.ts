@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
-import type { FeedItem, PostRow, CreatePostDto } from './interfaces/feed.interface.js';
+import type {
+  FeedItem,
+  PostRow,
+  CreatePostDto,
+} from './interfaces/feed.interface.js';
 import type { FeedConfig } from './interfaces/match.interface.js';
 
 /**
@@ -37,12 +41,15 @@ export class FeedService {
 
     // ── 2. Load feed_config from DB ──────────────────────────────────────────
     const config = await this.loadFeedConfig();
-    const { sigmoid_k, sigmoid_midpoint, max_relevance_cap, lookback_days } = config;
+    const { sigmoid_k, sigmoid_midpoint, max_relevance_cap, lookback_days } =
+      config;
 
     // ── 3. Count domain posts in lookback window ─────────────────────────────
     let domainCount = 0;
     if (userDomain) {
-      const lookbackDate = new Date(cursor.getTime() - lookback_days * 24 * 60 * 60 * 1000);
+      const lookbackDate = new Date(
+        cursor.getTime() - lookback_days * 24 * 60 * 60 * 1000,
+      );
       const { count } = await this.supabase.admin
         .from('posts')
         .select('*', { count: 'exact', head: true })
@@ -57,7 +64,8 @@ export class FeedService {
     // ── 4. Compute sigmoid-based relevance weight ─────────────────────────────
     // raw = sigmoid(k * (domain_count - midpoint))
     // capped at max_relevance_cap so discovery floor is always ≥ (1 - cap)
-    const rawSigmoid = 1 / (1 + Math.exp(-sigmoid_k * (domainCount - sigmoid_midpoint)));
+    const rawSigmoid =
+      1 / (1 + Math.exp(-sigmoid_k * (domainCount - sigmoid_midpoint)));
     const relevanceWeight = Math.min(rawSigmoid, max_relevance_cap);
 
     // ── 5. Fetch posts with scoring ───────────────────────────────────────────
@@ -65,7 +73,8 @@ export class FeedService {
 
     const { data: posts, error } = await this.supabase.admin
       .from('posts')
-      .select(`
+      .select(
+        `
         post_id,
         user_id,
         goal_id,
@@ -78,7 +87,8 @@ export class FeedService {
         reaction_count,
         comment_count,
         top_reactions
-      `)
+      `,
+      )
       .eq('visibility', 'public')
       .lte('created_at', cursorIso)
       .order('created_at', { ascending: false })
@@ -98,9 +108,10 @@ export class FeedService {
     const scored = rawPosts.map((p) => {
       const daysAgo = (cursorMs - new Date(p.created_at).getTime()) / msPerDay;
       const recencyDecay = Math.exp(-0.1 * daysAgo);
-      const domainBoost = (p.domain === userDomain && userDomain !== null)
-        ? relevanceWeight
-        : (1 - relevanceWeight) * 0.3;
+      const domainBoost =
+        p.domain === userDomain && userDomain !== null
+          ? relevanceWeight
+          : (1 - relevanceWeight) * 0.3;
       const score = recencyDecay + domainBoost;
       return { ...p, score };
     });
@@ -116,9 +127,17 @@ export class FeedService {
       .in('user_id', authorIds);
 
     const authorMap = new Map<string, string>();
-    for (const p of (profiles ?? []) as Array<{ user_id: string; profile_document: Record<string, unknown> }>) {
+    for (const p of (profiles ?? []) as Array<{
+      user_id: string;
+      profile_document: Record<string, unknown>;
+    }>) {
       const doc = p.profile_document;
-      authorMap.set(p.user_id, (doc['display_name'] as string) ?? (doc['name'] as string) ?? 'Anonymous');
+      authorMap.set(
+        p.user_id,
+        (doc['display_name'] as string) ??
+          (doc['name'] as string) ??
+          'Anonymous',
+      );
     }
 
     // ── 7. Enrich with user reactions ─────────────────────────────────────────
@@ -160,11 +179,17 @@ export class FeedService {
       .in('post_id', postIds);
 
     const reactionMap = new Map<string, string>();
-    for (const r of (reactions ?? []) as Array<{ post_id: string; emoji: string }>) {
+    for (const r of (reactions ?? []) as Array<{
+      post_id: string;
+      emoji: string;
+    }>) {
       reactionMap.set(r.post_id, r.emoji);
     }
 
-    return postsWithScore.map((p) => ({ ...p, my_reaction: reactionMap.get(p.post_id) ?? null }));
+    return postsWithScore.map((p) => ({
+      ...p,
+      my_reaction: reactionMap.get(p.post_id) ?? null,
+    }));
   }
 
   async createPost(
@@ -208,16 +233,14 @@ export class FeedService {
     goalId?: string,
   ): Promise<void> {
     try {
-      await this.supabase.admin
-        .from('posts')
-        .insert({
-          user_id: userId,
-          goal_id: goalId ?? null,
-          post_type: postType,
-          content,
-          domain,
-          visibility: 'public',
-        });
+      await this.supabase.admin.from('posts').insert({
+        user_id: userId,
+        goal_id: goalId ?? null,
+        post_type: postType,
+        content,
+        domain,
+        visibility: 'public',
+      });
 
       this.logger.debug(`Auto-post created for user ${userId}: ${postType}`);
     } catch (err) {
@@ -238,14 +261,14 @@ export class FeedService {
     }
 
     return {
-      sigmoid_k:            config['sigmoid_k']           ?? 0.05,
-      sigmoid_midpoint:     config['sigmoid_midpoint']    ?? 50,
-      max_relevance_cap:    config['max_relevance_cap']   ?? 0.80,
-      lookback_days:        config['lookback_days']       ?? 14,
-      min_match_similarity: config['min_match_similarity'] ?? 0.40,
-      skill_bonus_weight:   config['skill_bonus_weight']  ?? 0.10,
-      tag_overlap_weight:   config['tag_overlap_weight']  ?? 0.15,
-      signal_decay_lambda:  config['signal_decay_lambda'] ?? 0.03,
+      sigmoid_k: config['sigmoid_k'] ?? 0.05,
+      sigmoid_midpoint: config['sigmoid_midpoint'] ?? 50,
+      max_relevance_cap: config['max_relevance_cap'] ?? 0.8,
+      lookback_days: config['lookback_days'] ?? 14,
+      min_match_similarity: config['min_match_similarity'] ?? 0.4,
+      skill_bonus_weight: config['skill_bonus_weight'] ?? 0.1,
+      tag_overlap_weight: config['tag_overlap_weight'] ?? 0.15,
+      signal_decay_lambda: config['signal_decay_lambda'] ?? 0.03,
     };
   }
 }

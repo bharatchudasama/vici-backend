@@ -1,4 +1,10 @@
-import { IsString, IsIn, IsOptional, MinLength, MaxLength } from 'class-validator';
+import {
+  IsString,
+  IsIn,
+  IsOptional,
+  MinLength,
+  MaxLength,
+} from 'class-validator';
 
 export class ReactToPostDto {
   @IsString()

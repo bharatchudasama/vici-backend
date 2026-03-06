@@ -56,7 +56,11 @@ export class SkillTrackerService {
     // First milestone in a new subdomain gets a flat 10-12 point boost —
     // representing "entered the bottom percentile of human performers"
     // in that domain/subdomain. Subsequent milestones use the semantic cache.
-    const isFirstInSubdomain = await this.isFirstMilestoneInSubdomain(userId, domain, subdomain);
+    const isFirstInSubdomain = await this.isFirstMilestoneInSubdomain(
+      userId,
+      domain,
+      subdomain,
+    );
     const jump = isFirstInSubdomain
       ? this.firstMilestoneJump()
       : await this.resolveJump(milestoneTitle);
@@ -68,12 +72,15 @@ export class SkillTrackerService {
     }
 
     // ── 2. Atomic upsert into user_skill_levels (0–100 clamped) ──────────
-    const { error } = await this.supabase.admin.rpc('increment_domain_skill_level', {
-      p_user_id:   userId,
-      p_domain:    domain,
-      p_subdomain: subdomain,
-      p_jump:      jump,
-    });
+    const { error } = await this.supabase.admin.rpc(
+      'increment_domain_skill_level',
+      {
+        p_user_id: userId,
+        p_domain: domain,
+        p_subdomain: subdomain,
+        p_jump: jump,
+      },
+    );
 
     if (error) {
       this.logger.error(
@@ -136,7 +143,7 @@ export class SkillTrackerService {
       if (hit) {
         this.logger.debug(
           `Semantic cache HIT: "${milestoneTitle}" → matched "${hit.activity_name_normalized}" ` +
-          `(similarity: ${hit.similarity.toFixed(3)}, jump: ${hit.level_jump_value})`,
+            `(similarity: ${hit.similarity.toFixed(3)}, jump: ${hit.level_jump_value})`,
         );
         return hit.level_jump_value;
       }
@@ -158,11 +165,14 @@ export class SkillTrackerService {
       // pgvector expects the vector as a bracketed string: '[0.1,0.2,...]'
       const embeddingStr = `[${embedding.join(',')}]`;
 
-      const { data, error } = await this.supabase.admin.rpc('match_activities', {
-        query_embedding:      embeddingStr,
-        similarity_threshold: SIMILARITY_THRESHOLD,
-        match_count:          1,
-      });
+      const { data, error } = await this.supabase.admin.rpc(
+        'match_activities',
+        {
+          query_embedding: embeddingStr,
+          similarity_threshold: SIMILARITY_THRESHOLD,
+          match_count: 1,
+        },
+      );
 
       if (error) {
         this.logger.warn(`match_activities RPC error: ${error.message}`);
@@ -192,13 +202,16 @@ export class SkillTrackerService {
 
     try {
       const raw = await this.llm.complete({
-        taskType:     LlmTaskType.SKILL_LEVEL_EVAL,
+        taskType: LlmTaskType.SKILL_LEVEL_EVAL,
         systemPrompt: SKILL_LEVEL_EVAL_SYSTEM,
-        userMessage:  buildSkillLevelEvalUserMessage(originalTitle),
-        maxTokens:    64,
+        userMessage: buildSkillLevelEvalUserMessage(originalTitle),
+        maxTokens: 64,
       });
 
-      const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const jsonStr = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       const parsed = JSON.parse(jsonStr) as SkillLevelEvalResult;
       jump = Math.min(10, Math.max(1, Math.round(parsed.level_jump)));
       this.logger.debug(`SKILL_LEVEL_EVAL: "${originalTitle}" → jump=${jump}`);
@@ -211,7 +224,7 @@ export class SkillTrackerService {
     // Build cache row — include embedding only when available
     const cacheRow: Record<string, unknown> = {
       activity_name_normalized: normalized,
-      level_jump_value:         jump,
+      level_jump_value: jump,
     };
 
     if (embedding !== null) {
@@ -224,7 +237,9 @@ export class SkillTrackerService {
       .upsert(cacheRow, { onConflict: 'activity_name_normalized' });
 
     if (cacheErr) {
-      this.logger.warn(`activity_level_cache upsert failed: ${cacheErr.message}`);
+      this.logger.warn(
+        `activity_level_cache upsert failed: ${cacheErr.message}`,
+      );
     }
 
     return jump;

@@ -8,8 +8,8 @@ import { MemoryTierService } from './memory-tier.service.js';
 
 @Module({
   imports: [
-    LlmModule,   // Provides LlmRouterService for fact extraction
-    AuthModule,  // Provides SupabaseAuthGuard
+    LlmModule, // Provides LlmRouterService for fact extraction
+    AuthModule, // Provides SupabaseAuthGuard
   ],
   controllers: [MemoryController],
   providers: [MemoryService, MemoryExtractorService, MemoryTierService],

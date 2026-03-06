@@ -30,7 +30,12 @@ export class SeedService {
     private readonly profileBuilder: MatchProfileBuilderService,
   ) {}
 
-  async seedTestUsers(): Promise<{ created: number; skipped: number; errors: string[]; cohorts_seeded: number }> {
+  async seedTestUsers(): Promise<{
+    created: number;
+    skipped: number;
+    errors: string[];
+    cohorts_seeded: number;
+  }> {
     let created = 0;
     let skipped = 0;
     const errors: string[] = [];
@@ -53,7 +58,9 @@ export class SeedService {
     // Seed cohorts after all users are created
     const cohortsSeeded = await this.seedCohorts();
 
-    this.logger.log(`Seed complete: created=${created}, skipped=${skipped}, errors=${errors.length}, cohorts=${cohortsSeeded}`);
+    this.logger.log(
+      `Seed complete: created=${created}, skipped=${skipped}, errors=${errors.length}, cohorts=${cohortsSeeded}`,
+    );
     return { created, skipped, errors, cohorts_seeded: cohortsSeeded };
   }
 
@@ -65,7 +72,8 @@ export class SeedService {
     const SEED_COHORTS = [
       {
         name: 'JEE 2026 Preparation',
-        purpose: 'Crack JEE Advanced & Mains 2026 together. Physics, Chemistry, Math — all topics covered.',
+        purpose:
+          'Crack JEE Advanced & Mains 2026 together. Physics, Chemistry, Math — all topics covered.',
         domain: 'EXAM_PREP',
         join_mode: 'open',
         member_domains: ['EXAM_PREP'],
@@ -81,7 +89,8 @@ export class SeedService {
       },
       {
         name: 'ML Research Community',
-        purpose: 'Research papers, implementations, NeurIPS/ICML discussion, and academic job hunting.',
+        purpose:
+          'Research papers, implementations, NeurIPS/ICML discussion, and academic job hunting.',
         domain: 'ACADEMIA',
         join_mode: 'open',
         member_domains: ['ACADEMIA', 'ENGINEERING'],
@@ -96,13 +105,14 @@ export class SeedService {
       },
       {
         name: 'Indie Founders & Builders',
-        purpose: "Build in public, get early users, share what's working, and navigate the founder journey together.",
+        purpose:
+          "Build in public, get early users, share what's working, and navigate the founder journey together.",
         domain: 'ENTREPRENEURSHIP',
         join_mode: 'open',
         member_domains: ['ENTREPRENEURSHIP', 'CAREER'],
         messages: [
           'Just hit ₹50k MRR on my SaaS! 6 months of grinding paid off.',
-          "Cold email template that got me 23% reply rate — happy to share if anyone wants it.",
+          'Cold email template that got me 23% reply rate — happy to share if anyone wants it.',
           'Who else is building with AI? The barrier to prototype has never been lower.',
           "Launching on Product Hunt next week — who will support? I'll return the favor.",
           'PSA: Stripe fees in India are brutal. Paddle or Lemon Squeezy worth it for B2B.',
@@ -112,7 +122,8 @@ export class SeedService {
       },
       {
         name: 'Marathon & Running',
-        purpose: 'Training logs, race tips, injury prevention, and motivation for runners at every level.',
+        purpose:
+          'Training logs, race tips, injury prevention, and motivation for runners at every level.',
         domain: 'FITNESS',
         join_mode: 'open',
         member_domains: ['FITNESS'],
@@ -127,7 +138,8 @@ export class SeedService {
       },
       {
         name: 'GRE & Grad School Prep',
-        purpose: 'GRE verbal/quant strategy, SOP writing, recommendation letters, and admit decisions.',
+        purpose:
+          'GRE verbal/quant strategy, SOP writing, recommendation letters, and admit decisions.',
         domain: 'EXAM_PREP',
         join_mode: 'open',
         member_domains: ['EXAM_PREP', 'ACADEMIA'],
@@ -141,7 +153,8 @@ export class SeedService {
       },
       {
         name: 'NEET 2026 Biology',
-        purpose: 'NCERT deep dives, PYQ analysis, botany & zoology breakdowns for NEET 2026.',
+        purpose:
+          'NCERT deep dives, PYQ analysis, botany & zoology breakdowns for NEET 2026.',
         domain: 'EXAM_PREP',
         join_mode: 'open',
         member_domains: ['EXAM_PREP'],
@@ -154,7 +167,8 @@ export class SeedService {
       },
       {
         name: 'Tech Interview Prep',
-        purpose: 'LeetCode strategy, system design mock interviews, FAANG and startup interview prep.',
+        purpose:
+          'LeetCode strategy, system design mock interviews, FAANG and startup interview prep.',
         domain: 'CAREER',
         join_mode: 'open',
         member_domains: ['CAREER', 'ENGINEERING'],
@@ -169,7 +183,8 @@ export class SeedService {
       },
       {
         name: 'Writers & Authors',
-        purpose: 'Fiction, non-fiction, newsletters, and creative writing — craft development and accountability.',
+        purpose:
+          'Fiction, non-fiction, newsletters, and creative writing — craft development and accountability.',
         domain: 'CREATIVE',
         join_mode: 'open',
         member_domains: ['CREATIVE'],
@@ -205,11 +220,13 @@ export class SeedService {
           .select('user_id, completed_goal_domains, active_goal_domain')
           .limit(50);
 
-        const domainUsers = ((matchProfiles ?? []) as Array<{
-          user_id: string;
-          completed_goal_domains: string[];
-          active_goal_domain: string | null;
-        }>)
+        const domainUsers = (
+          (matchProfiles ?? []) as Array<{
+            user_id: string;
+            completed_goal_domains: string[];
+            active_goal_domain: string | null;
+          }>
+        )
           .filter((mp) =>
             spec.member_domains.some(
               (d) =>
@@ -221,7 +238,9 @@ export class SeedService {
           .slice(0, 12); // cap at 12 seed members per cohort
 
         if (domainUsers.length === 0) {
-          this.logger.warn(`No seed users found for cohort "${spec.name}" — skipping`);
+          this.logger.warn(
+            `No seed users found for cohort "${spec.name}" — skipping`,
+          );
           continue;
         }
 
@@ -243,7 +262,9 @@ export class SeedService {
           .single();
 
         if (cohortErr || !cohort) {
-          this.logger.error(`Cohort insert failed for "${spec.name}": ${cohortErr?.message}`);
+          this.logger.error(
+            `Cohort insert failed for "${spec.name}": ${cohortErr?.message}`,
+          );
           continue;
         }
 
@@ -276,22 +297,30 @@ export class SeedService {
           user_id: allMemberIds[idx % allMemberIds.length],
           content,
           is_system: false,
-          created_at: new Date(Date.now() - (spec.messages.length - idx) * 3600 * 1000).toISOString(),
+          created_at: new Date(
+            Date.now() - (spec.messages.length - idx) * 3600 * 1000,
+          ).toISOString(),
         }));
 
         await this.supabase.admin.from('cohort_messages').insert(msgInserts);
 
-        this.logger.log(`Seeded cohort "${spec.name}" — ${allMemberIds.length} members, ${spec.messages.length} messages`);
+        this.logger.log(
+          `Seeded cohort "${spec.name}" — ${allMemberIds.length} members, ${spec.messages.length} messages`,
+        );
         cohortsCreated++;
       } catch (err) {
-        this.logger.error(`Failed to seed cohort "${spec.name}": ${String(err)}`);
+        this.logger.error(
+          `Failed to seed cohort "${spec.name}": ${String(err)}`,
+        );
       }
     }
 
     return cohortsCreated;
   }
 
-  private async createArchetypeUser(archetype: UserArchetype): Promise<'created' | 'skipped'> {
+  private async createArchetypeUser(
+    archetype: UserArchetype,
+  ): Promise<'created' | 'skipped'> {
     // ── 1. Check if user already exists ─────────────────────────────────────
     const { data: existingUsers } = await this.supabase.admin
       .from('users')
@@ -305,60 +334,60 @@ export class SeedService {
     }
 
     // ── 2. Create auth user ──────────────────────────────────────────────────
-    const { data: authUser, error: authErr } = await this.supabase.admin.auth.admin.createUser({
-      email: archetype.email,
-      password: 'TestSeed123!',
-      email_confirm: true,
-      user_metadata: { name: archetype.name },
-    });
+    const { data: authUser, error: authErr } =
+      await this.supabase.admin.auth.admin.createUser({
+        email: archetype.email,
+        password: 'TestSeed123!',
+        email_confirm: true,
+        user_metadata: { name: archetype.name },
+      });
 
     if (authErr || !authUser.user) {
-      throw new Error(`Auth create failed: ${authErr?.message ?? 'no user returned'}`);
+      throw new Error(
+        `Auth create failed: ${authErr?.message ?? 'no user returned'}`,
+      );
     }
 
     const userId = authUser.user.id;
 
     // ── 3. Insert users row ──────────────────────────────────────────────────
-    const { error: userErr } = await this.supabase.admin
-      .from('users')
-      .insert({
-        id: userId,
-        email: archetype.email,
-        name: archetype.name,
-        timezone: 'Asia/Kolkata',
-        status: 'active',
-        subscription_tier: archetype.tier ?? (archetype.role === 'mentor' ? 'pro' : 'free'),
-      });
+    const { error: userErr } = await this.supabase.admin.from('users').insert({
+      id: userId,
+      email: archetype.email,
+      name: archetype.name,
+      timezone: 'Asia/Kolkata',
+      status: 'active',
+      subscription_tier:
+        archetype.tier ?? (archetype.role === 'mentor' ? 'pro' : 'free'),
+    });
 
     if (userErr) throw new Error(`users insert failed: ${userErr.message}`);
 
     // ── 4. Insert user_profiles row ──────────────────────────────────────────
-    await this.supabase.admin
-      .from('user_profiles')
-      .insert({
-        user_id: userId,
-        domain: archetype.goals[0]?.domain ?? null,
-        subdomain: archetype.goals[0]?.subdomain ?? null,
-        skill_level: 'intermediate',
-      });
+    await this.supabase.admin.from('user_profiles').insert({
+      user_id: userId,
+      domain: archetype.goals[0]?.domain ?? null,
+      subdomain: archetype.goals[0]?.subdomain ?? null,
+      skill_level: 'intermediate',
+    });
 
     // ── 5. Insert public_profiles row ────────────────────────────────────────
-    await this.supabase.admin
-      .from('public_profiles')
-      .insert({
-        user_id: userId,
-        profile_document: {
-          display_name: archetype.display_name,
-          name: archetype.name,
-          bio: archetype.bio,
-        },
-        public_goals: archetype.goals.map((g) => g.title),
-        interests: archetype.goals.map((g) => g.domain),
-      });
+    await this.supabase.admin.from('public_profiles').insert({
+      user_id: userId,
+      profile_document: {
+        display_name: archetype.display_name,
+        name: archetype.name,
+        bio: archetype.bio,
+      },
+      public_goals: archetype.goals.map((g) => g.title),
+      interests: archetype.goals.map((g) => g.domain),
+    });
 
     // ── 6. Insert goals, phases, milestones ─────────────────────────────────
     const today = new Date().toISOString().slice(0, 10);
-    const futureDate = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const futureDate = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
 
     for (const goalSpec of archetype.goals) {
       const { data: goalRow, error: goalErr } = await this.supabase.admin
@@ -378,7 +407,9 @@ export class SeedService {
         .single();
 
       if (goalErr || !goalRow) {
-        this.logger.warn(`Goal insert failed for ${archetype.email}: ${goalErr?.message}`);
+        this.logger.warn(
+          `Goal insert failed for ${archetype.email}: ${goalErr?.message}`,
+        );
         continue;
       }
 
@@ -438,9 +469,10 @@ export class SeedService {
       }
 
       // Goal announcement post
-      const postContent = goalSpec.status === 'completed'
-        ? `🏆 ${archetype.display_name} completed their goal "${goalSpec.title}"!`
-        : `🎯 ${archetype.display_name} started working on "${goalSpec.title}"`;
+      const postContent =
+        goalSpec.status === 'completed'
+          ? `🏆 ${archetype.display_name} completed their goal "${goalSpec.title}"!`
+          : `🎯 ${archetype.display_name} started working on "${goalSpec.title}"`;
 
       await this.supabase.admin.from('posts').insert({
         user_id: userId,
@@ -455,17 +487,19 @@ export class SeedService {
     // ── 7. Insert skill levels ───────────────────────────────────────────────
     for (const skill of archetype.skills) {
       await this.supabase.admin.rpc('increment_domain_skill_level', {
-        p_user_id:   userId,
-        p_domain:    skill.domain,
+        p_user_id: userId,
+        p_domain: skill.domain,
         p_subdomain: skill.subdomain,
-        p_jump:      skill.level,
+        p_jump: skill.level,
       });
     }
 
     // ── 8. Build match profile (generates embeddings + tags) ─────────────────
     await this.profileBuilder.rebuildProfile(userId);
 
-    this.logger.log(`Seeded archetype: ${archetype.email} (${archetype.role}) — userId=${userId}`);
+    this.logger.log(
+      `Seeded archetype: ${archetype.email} (${archetype.role}) — userId=${userId}`,
+    );
     return 'created';
   }
 }

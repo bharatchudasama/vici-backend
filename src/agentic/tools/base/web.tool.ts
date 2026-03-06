@@ -27,12 +27,16 @@ export class WebTool {
   private webSearchTool(): AgentTool {
     return {
       name: 'web_search',
-      description: 'Search the internet for current information. Returns titles, snippets, and URLs.',
+      description:
+        'Search the internet for current information. Returns titles, snippets, and URLs.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search query' },
-          num_results: { type: 'number', description: 'Number of results (1-10, default: 5)' },
+          num_results: {
+            type: 'number',
+            description: 'Number of results (1-10, default: 5)',
+          },
         },
         required: ['query'],
       },
@@ -40,7 +44,10 @@ export class WebTool {
       requiresPermission: 'web_search_enabled',
       async execute(_toolCallId, params) {
         const query = params['query'] as string;
-        const numResults = Math.min(10, Math.max(1, (params['num_results'] as number | undefined) ?? 5));
+        const numResults = Math.min(
+          10,
+          Math.max(1, (params['num_results'] as number | undefined) ?? 5),
+        );
 
         try {
           // Use DuckDuckGo Lite as a lightweight search option
@@ -54,7 +61,7 @@ export class WebTool {
             return errorResult(`Web search failed: HTTP ${response.status}`);
           }
 
-          const data = await response.json() as {
+          const data = (await response.json()) as {
             AbstractText?: string;
             AbstractURL?: string;
             AbstractSource?: string;
@@ -64,10 +71,15 @@ export class WebTool {
           const results: string[] = [];
 
           if (data.AbstractText) {
-            results.push(`**${data.AbstractSource ?? 'Summary'}** (${data.AbstractURL})\n${data.AbstractText}`);
+            results.push(
+              `**${data.AbstractSource ?? 'Summary'}** (${data.AbstractURL})\n${data.AbstractText}`,
+            );
           }
 
-          const topics = (data.RelatedTopics ?? []).slice(0, numResults - (results.length));
+          const topics = (data.RelatedTopics ?? []).slice(
+            0,
+            numResults - results.length,
+          );
           for (const topic of topics) {
             if (topic.Text && topic.FirstURL) {
               results.push(`**Result**: ${topic.Text}\nURL: ${topic.FirstURL}`);
@@ -91,12 +103,19 @@ export class WebTool {
   private webFetchTool(): AgentTool {
     return {
       name: 'web_fetch',
-      description: 'Fetch the content of a specific URL and return it as text. Good for reading articles, documentation, and web pages.',
+      description:
+        'Fetch the content of a specific URL and return it as text. Good for reading articles, documentation, and web pages.',
       inputSchema: {
         type: 'object',
         properties: {
-          url: { type: 'string', description: 'Full URL to fetch (must be https://)' },
-          extract_text_only: { type: 'boolean', description: 'If true, strip HTML tags (default: true)' },
+          url: {
+            type: 'string',
+            description: 'Full URL to fetch (must be https://)',
+          },
+          extract_text_only: {
+            type: 'boolean',
+            description: 'If true, strip HTML tags (default: true)',
+          },
         },
         required: ['url'],
       },
@@ -113,7 +132,9 @@ export class WebTool {
         const hostname = new URL(url).hostname;
         for (const blocked of BLOCKED_DOMAINS) {
           if (hostname.includes(blocked)) {
-            return errorResult(`Access denied: ${hostname} is a blocked domain.`);
+            return errorResult(
+              `Access denied: ${hostname} is a blocked domain.`,
+            );
           }
         }
 
@@ -121,13 +142,15 @@ export class WebTool {
           const response = await fetch(url, {
             headers: {
               'User-Agent': 'VICI-Agent/1.0',
-              'Accept': 'text/html,text/plain,application/json',
+              Accept: 'text/html,text/plain,application/json',
             },
             signal: AbortSignal.timeout(15000),
           });
 
           if (!response.ok) {
-            return errorResult(`web_fetch failed: HTTP ${response.status} for ${url}`);
+            return errorResult(
+              `web_fetch failed: HTTP ${response.status} for ${url}`,
+            );
           }
 
           const contentType = response.headers.get('content-type') ?? '';

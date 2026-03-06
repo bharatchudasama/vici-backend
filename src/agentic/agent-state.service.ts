@@ -16,11 +16,13 @@ import type {
 function sanitizeForJsonb(value: unknown): unknown {
   if (typeof value === 'string') {
     // Remove null bytes and lone surrogates; truncate very long strings
-    return value
-      .replace(/\u0000/g, '')
-      .replace(/\\u0000/g, '')
-      // Replace lone high/low surrogates that break JSON
-      .replace(/[\uD800-\uDFFF]/g, '?');
+    return (
+      value
+        .replace(/\u0000/g, '')
+        .replace(/\\u0000/g, '')
+        // Replace lone high/low surrogates that break JSON
+        .replace(/[\uD800-\uDFFF]/g, '?')
+    );
   }
   if (Array.isArray(value)) return value.map(sanitizeForJsonb);
   if (value !== null && typeof value === 'object') {
@@ -100,16 +102,24 @@ export class AgentStateService {
       error_message: string;
     }>,
   ): Promise<AgentSessionRow> {
-    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    const patch: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
 
     if (updates.status !== undefined) patch['status'] = updates.status;
-    if (updates.messages !== undefined) patch['messages'] = sanitizeForJsonb(updates.messages);
-    if (updates.tool_call_history !== undefined) patch['tool_call_history'] = updates.tool_call_history;
-    if (updates.pending_approval !== undefined) patch['pending_approval'] = updates.pending_approval;
+    if (updates.messages !== undefined)
+      patch['messages'] = sanitizeForJsonb(updates.messages);
+    if (updates.tool_call_history !== undefined)
+      patch['tool_call_history'] = updates.tool_call_history;
+    if (updates.pending_approval !== undefined)
+      patch['pending_approval'] = updates.pending_approval;
     if (updates.artifacts !== undefined) patch['artifacts'] = updates.artifacts;
-    if (updates.total_tokens_used !== undefined) patch['total_tokens_used'] = updates.total_tokens_used;
-    if (updates.turns_used !== undefined) patch['turns_used'] = updates.turns_used;
-    if (updates.error_message !== undefined) patch['error_message'] = updates.error_message;
+    if (updates.total_tokens_used !== undefined)
+      patch['total_tokens_used'] = updates.total_tokens_used;
+    if (updates.turns_used !== undefined)
+      patch['turns_used'] = updates.turns_used;
+    if (updates.error_message !== undefined)
+      patch['error_message'] = updates.error_message;
 
     const { data, error } = await this.supabase.admin
       .from('agent_sessions')

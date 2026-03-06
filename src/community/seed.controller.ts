@@ -19,7 +19,9 @@ export class SeedController {
   @Post('seed-test-users')
   @HttpCode(HttpStatus.OK)
   async seedTestUsers() {
-    this.logger.log('Seed test users triggered via POST /admin/seed-test-users');
+    this.logger.log(
+      'Seed test users triggered via POST /admin/seed-test-users',
+    );
     const result = await this.seedService.seedTestUsers();
     return {
       message: 'Seed complete',

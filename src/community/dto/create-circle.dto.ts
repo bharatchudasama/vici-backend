@@ -1,4 +1,11 @@
-import { IsString, IsOptional, IsArray, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsArray,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class CreateCircleDto {
   @IsOptional()

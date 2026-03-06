@@ -29,7 +29,10 @@ export class UseToolTool {
       inputSchema: {
         type: 'object',
         properties: {
-          tool_name: { type: 'string', description: 'Exact tool name from search_tools results' },
+          tool_name: {
+            type: 'string',
+            description: 'Exact tool name from search_tools results',
+          },
           params: {
             type: 'object',
             description: 'Parameters to pass to the tool (as JSON object)',
@@ -38,7 +41,7 @@ export class UseToolTool {
         },
         required: ['tool_name', 'params'],
       },
-      riskTier: 0,  // will be overridden at dispatch time based on the target tool
+      riskTier: 0, // will be overridden at dispatch time based on the target tool
       async execute(
         toolCallId: string,
         params: Record<string, unknown>,
@@ -46,7 +49,8 @@ export class UseToolTool {
         signal?: AbortSignal,
       ): Promise<AgentToolResult> {
         const toolName = params['tool_name'] as string;
-        const toolParams = (params['params'] as Record<string, unknown> | undefined) ?? {};
+        const toolParams =
+          (params['params'] as Record<string, unknown> | undefined) ?? {};
 
         if (!self.toolLookup) {
           return errorResult('use_tool: tool registry not initialized');

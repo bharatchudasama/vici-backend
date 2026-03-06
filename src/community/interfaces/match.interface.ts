@@ -30,7 +30,11 @@ export interface MatchSuggestion {
     display_name: string;
     bio: string;
     experience_tags: string[];
-    top_skill_domains: Array<{ domain: string; subdomain: string; level: number }>;
+    top_skill_domains: Array<{
+      domain: string;
+      subdomain: string;
+      level: number;
+    }>;
     completed_goal_domains: string[];
     completed_milestone_count: number;
     active_goal_domain: string | null;

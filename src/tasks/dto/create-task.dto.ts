@@ -12,7 +12,12 @@ import {
   Max,
   MinLength,
 } from 'class-validator';
-import type { EnergyLevel, RecurrenceRule, TaskType, TimeOfDay } from '../interfaces/task.interface.js';
+import type {
+  EnergyLevel,
+  RecurrenceRule,
+  TaskType,
+  TimeOfDay,
+} from '../interfaces/task.interface.js';
 
 export class CreateTaskDto {
   @IsString()
@@ -200,5 +205,5 @@ export class LogHabitDto {
 export class GenerateWeekTasksDto {
   @IsOptional()
   @IsISO8601()
-  week_start?: string;  // defaults to current Monday
+  week_start?: string; // defaults to current Monday
 }

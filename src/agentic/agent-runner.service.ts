@@ -23,7 +23,7 @@ import type {
 } from './interfaces/agentic.interface.js';
 
 const MAX_TURNS = 25;
-const CONTEXT_HARD_LIMIT = 180_000;  // chars — fail if exceeded
+const CONTEXT_HARD_LIMIT = 180_000; // chars — fail if exceeded
 const CONTEXT_SUMMARIZE_AT = 130_000; // chars — summarize early turns
 
 export interface AgentRunOptions {
@@ -90,12 +90,23 @@ export class AgentRunnerService {
       onSuspended,
     } = options;
 
+    // Fetch the user's personal agent email handle
+    const { data: profileRow } = await this.supabase.admin
+      .from('user_profiles')
+      .select('agent_email_handle')
+      .eq('user_id', userId)
+      .single();
+    const agentEmailHandle =
+      (profileRow as { agent_email_handle?: string } | null)
+        ?.agent_email_handle ?? undefined;
+
     const context: AgentContext = {
       userId,
       sessionId,
       goalId,
       taskId,
       permissions,
+      agentEmailHandle,
     };
 
     // Load session
@@ -121,18 +132,33 @@ export class AgentRunnerService {
           sessionId,
           userId,
           eventType: 'intent_parsed',
-          params: { desired_outcome: intent.desired_outcome, complexity: intent.estimated_complexity },
+          params: {
+            desired_outcome: intent.desired_outcome,
+            complexity: intent.estimated_complexity,
+          },
         });
 
-        const playbooks = await this.playbookService.findRelevant(intent, userId);
-        const toolNames = this.toolRegistry.getToolInfoList().map((t) => t.name);
+        const playbooks = await this.playbookService.findRelevant(
+          intent,
+          userId,
+        );
+        const toolNames = this.toolRegistry
+          .getToolInfoList()
+          .map((t) => t.name);
 
-        const graph = await this.graphPlanner.plan(intent, toolNames, playbooks);
+        const graph = await this.graphPlanner.plan(
+          intent,
+          toolNames,
+          playbooks,
+        );
         this.audit.emit({
           sessionId,
           userId,
           eventType: 'graph_planned',
-          params: { node_count: graph.nodes.length, goal: graph.goal.slice(0, 100) },
+          params: {
+            node_count: graph.nodes.length,
+            goal: graph.goal.slice(0, 100),
+          },
         });
 
         if (playbooks.length > 0) {
@@ -140,11 +166,16 @@ export class AgentRunnerService {
             sessionId,
             userId,
             eventType: 'playbook_used',
-            params: { playbook_id: playbooks[0]!.id, task_pattern: playbooks[0]!.task_pattern.slice(0, 80) },
+            params: {
+              playbook_id: playbooks[0].id,
+              task_pattern: playbooks[0].task_pattern.slice(0, 80),
+            },
           });
         }
       } catch (err) {
-        this.logger.warn(`[AgentRunner] pre-loop planning failed (non-fatal): ${(err as Error).message}`);
+        this.logger.warn(
+          `[AgentRunner] pre-loop planning failed (non-fatal): ${(err as Error).message}`,
+        );
       }
     }
 
@@ -156,7 +187,9 @@ export class AgentRunnerService {
     let liveHistory: ToolCallHistoryEntry[] = [];
 
     // Non-reversible tool callback: suspend session
-    const onNonReversible = async (pending: PendingApprovalRequest): Promise<void> => {
+    const onNonReversible = async (
+      pending: PendingApprovalRequest,
+    ): Promise<void> => {
       pendingApproval = pending;
       suspended = true;
       session = await this.agentState.update(sessionId, {
@@ -179,12 +212,17 @@ export class AgentRunnerService {
       signal,
     );
     // NOW assign liveHistory to the same array the loop detector is pushing into.
-    liveHistory = session.tool_call_history as ToolCallHistoryEntry[];
+    liveHistory = session.tool_call_history;
 
     // Build messages array (resume from existing or start fresh)
     let messages: AgenticMessage[] = isResume
       ? [...(session.messages as AgenticMessage[])]
-      : [{ role: 'user' as const, content: this.buildTaskPrompt(task, context) }];
+      : [
+          {
+            role: 'user' as const,
+            content: this.buildTaskPrompt(task, context),
+          },
+        ];
 
     // If resuming after approval, inject tool result
     if (isResume && session.pending_approval && session.status === 'running') {
@@ -194,15 +232,23 @@ export class AgentRunnerService {
     // Build system prompt
     const systemPrompt = await this.buildSystemPrompt(userId, goalId);
 
-    this.audit.emit({ sessionId, userId, eventType: 'session_start', params: { task: task.slice(0, 100), isResume } });
-    this.logger.log(`AgentRunner: starting session=${sessionId} task="${task.slice(0, 80)}" resume=${isResume}`);
+    this.audit.emit({
+      sessionId,
+      userId,
+      eventType: 'session_start',
+      params: { task: task.slice(0, 100), isResume },
+    });
+    this.logger.log(
+      `AgentRunner: starting session=${sessionId} task="${task.slice(0, 80)}" resume=${isResume}`,
+    );
 
     // ── Main loop (same structure as openclaw's runEmbeddedAttempt) ───────────
     while (turnsUsed < MAX_TURNS && !suspended) {
       // Context window guard
       const serialized = JSON.stringify(messages);
       if (serialized.length > CONTEXT_HARD_LIMIT) {
-        const errMsg = 'Context window overflow: conversation too long to continue.';
+        const errMsg =
+          'Context window overflow: conversation too long to continue.';
         this.logger.error(`[session=${sessionId}] ${errMsg}`);
         await this.agentState.update(sessionId, {
           status: 'failed',
@@ -212,7 +258,13 @@ export class AgentRunnerService {
           total_tokens_used: totalTokens,
           turns_used: turnsUsed,
         });
-        return { status: 'failed', artifacts, totalTokensUsed: totalTokens, turnsUsed, error: errMsg };
+        return {
+          status: 'failed',
+          artifacts,
+          totalTokensUsed: totalTokens,
+          turnsUsed,
+          error: errMsg,
+        };
       }
 
       if (serialized.length > CONTEXT_SUMMARIZE_AT) {
@@ -239,14 +291,23 @@ export class AgentRunnerService {
           total_tokens_used: totalTokens,
           turns_used: turnsUsed,
         });
-        return { status: 'failed', artifacts, totalTokensUsed: totalTokens, turnsUsed, error: errMsg };
+        return {
+          status: 'failed',
+          artifacts,
+          totalTokensUsed: totalTokens,
+          turnsUsed,
+          error: errMsg,
+        };
       }
 
       totalTokens += step.input_tokens + step.output_tokens;
       turnsUsed++;
 
       // Append assistant message
-      messages.push({ role: 'assistant' as const, content: step.assistant_content });
+      messages.push({
+        role: 'assistant' as const,
+        content: step.assistant_content,
+      });
 
       // Done?
       if (step.stop_reason !== 'tool_use') {
@@ -267,10 +328,23 @@ export class AgentRunnerService {
         });
         // Record winning playbook (fire-and-forget)
         if (intent && toolsUsedThisRun.length > 0) {
-          this.playbookService.recordWin(intent, toolsUsedThisRun, sessionId, userId);
+          this.playbookService.recordWin(
+            intent,
+            toolsUsedThisRun,
+            sessionId,
+            userId,
+          );
         }
-        this.logger.log(`[session=${sessionId}] completed in ${turnsUsed} turns, ${totalTokens} tokens`);
-        return { status: 'completed', artifacts, totalTokensUsed: totalTokens, turnsUsed, finalText };
+        this.logger.log(
+          `[session=${sessionId}] completed in ${turnsUsed} turns, ${totalTokens} tokens`,
+        );
+        return {
+          status: 'completed',
+          artifacts,
+          totalTokensUsed: totalTokens,
+          turnsUsed,
+          finalText,
+        };
       }
 
       // Tool dispatch
@@ -288,7 +362,9 @@ export class AgentRunnerService {
           toolResults.push({
             type: 'tool_result',
             tool_use_id: toolCall.id,
-            content: [{ type: 'text', text: `Tool "${toolCall.name}" not found.` }],
+            content: [
+              { type: 'text', text: `Tool "${toolCall.name}" not found.` },
+            ],
             is_error: true,
           });
           continue;
@@ -296,23 +372,35 @@ export class AgentRunnerService {
 
         const paramsSummary = JSON.stringify(toolCall.input).slice(0, 100);
         onToolCall?.(toolCall.name, paramsSummary);
-        this.logger.debug(`[session=${sessionId}] tool_call: ${toolCall.name}(${paramsSummary})`);
+        this.logger.debug(
+          `[session=${sessionId}] tool_call: ${toolCall.name}(${paramsSummary})`,
+        );
 
         this.audit.toolCall({
           sessionId,
           userId,
           toolName: toolCall.name,
           riskTier: tool.riskTier,
-          params: toolCall.input as Record<string, unknown>,
+          params: toolCall.input,
         });
 
         const callStart = Date.now();
         let result;
         try {
-          result = await tool.execute(toolCall.id, toolCall.input, context, signal);
+          result = await tool.execute(
+            toolCall.id,
+            toolCall.input,
+            context,
+            signal,
+          );
         } catch (err) {
           result = {
-            content: [{ type: 'text' as const, text: `Tool execution error: ${(err as Error).message}` }],
+            content: [
+              {
+                type: 'text' as const,
+                text: `Tool execution error: ${(err as Error).message}`,
+              },
+            ],
             isError: true,
           };
         }
@@ -324,7 +412,10 @@ export class AgentRunnerService {
           toolName: toolCall.name,
           riskTier: tool.riskTier,
           success: !result.isError,
-          resultSummary: result.content[0]?.type === 'text' ? result.content[0].text.slice(0, 300) : '[non-text]',
+          resultSummary:
+            result.content[0]?.type === 'text'
+              ? result.content[0].text.slice(0, 300)
+              : '[non-text]',
           durationMs,
         });
 
@@ -342,18 +433,27 @@ export class AgentRunnerService {
           // Critic check for deliverable artifacts
           if (result.needsCriticCheck && intent) {
             try {
-              const criticResult = await this.critic.critique(intent, result.artifact);
+              const criticResult = await this.critic.critique(
+                intent,
+                result.artifact,
+              );
               this.audit.emit({
                 sessionId,
                 userId,
                 eventType: criticResult.passed ? 'critic_check' : 'critic_fail',
                 toolName: toolCall.name,
-                params: { score: criticResult.score, attempt: criticResult.attempt },
+                params: {
+                  score: criticResult.score,
+                  attempt: criticResult.attempt,
+                },
               });
 
               if (!criticResult.passed) {
                 // Inject patch instruction into tool result
-                const patchInstruction = this.critic.buildPatchInstruction(criticResult, result.artifact.title);
+                const patchInstruction = this.critic.buildPatchInstruction(
+                  criticResult,
+                  result.artifact.title,
+                );
                 result = {
                   ...result,
                   content: [{ type: 'text' as const, text: patchInstruction }],
@@ -361,7 +461,9 @@ export class AgentRunnerService {
                 };
               }
             } catch (err) {
-              this.logger.warn(`[AgentRunner] critic check failed: ${(err as Error).message}`);
+              this.logger.warn(
+                `[AgentRunner] critic check failed: ${(err as Error).message}`,
+              );
             }
           }
         }
@@ -375,7 +477,9 @@ export class AgentRunnerService {
             total_tokens_used: totalTokens,
             turns_used: turnsUsed,
           });
-          this.logger.log(`[session=${sessionId}] suspended for approval: ${pendingApproval?.tool_name}`);
+          this.logger.log(
+            `[session=${sessionId}] suspended for approval: ${pendingApproval?.tool_name}`,
+          );
           return {
             status: 'suspended',
             artifacts,
@@ -397,7 +501,10 @@ export class AgentRunnerService {
       }
 
       // Append tool results as user message
-      messages.push({ role: 'user' as const, content: toolResults as unknown as string });
+      messages.push({
+        role: 'user' as const,
+        content: toolResults as unknown as string,
+      });
 
       // Persist state after each turn (use liveHistory, not session.tool_call_history which is a stale DB copy)
       session = await this.agentState.update(sessionId, {
@@ -419,7 +526,13 @@ export class AgentRunnerService {
       total_tokens_used: totalTokens,
       turns_used: turnsUsed,
     });
-    return { status: 'max_turns', artifacts, totalTokensUsed: totalTokens, turnsUsed, error: errMsg };
+    return {
+      status: 'max_turns',
+      artifacts,
+      totalTokensUsed: totalTokens,
+      turnsUsed,
+      error: errMsg,
+    };
   }
 
   /**
@@ -434,7 +547,8 @@ export class AgentRunnerService {
   ): Promise<AgentRunResult> {
     const session = await this.agentState.findById(sessionId);
     if (session.user_id !== userId) throw new Error('Unauthorized');
-    if (session.status !== 'suspended') throw new Error(`Session is not suspended (status: ${session.status})`);
+    if (session.status !== 'suspended')
+      throw new Error(`Session is not suspended (status: ${session.status})`);
 
     const pending = session.pending_approval;
     if (!pending) throw new Error('No pending approval found');
@@ -451,13 +565,14 @@ export class AgentRunnerService {
         const result = await this.toolRegistry.executeRawTool(
           pending.tool_name,
           pending.tool_call_id,
-          pending.params as Record<string, unknown>,
+          pending.params,
           context,
         );
         toolResultContent = result.content
           .map((c) => (c.type === 'text' ? c.text : '[non-text result]'))
           .join('\n');
-        if (userNotes) toolResultContent = `User notes: ${userNotes}\n\n${toolResultContent}`;
+        if (userNotes)
+          toolResultContent = `User notes: ${userNotes}\n\n${toolResultContent}`;
       } catch (err) {
         toolResultContent = `Execution error: ${(err as Error).message}`;
       }
@@ -465,9 +580,10 @@ export class AgentRunnerService {
       toolResultContent = `User rejected. Reason: ${userNotes ?? 'No reason given.'}. Find an alternative approach.`;
     }
 
-    const completionHint = decision === 'approved'
-      ? 'The approved action has been executed. Please provide a brief completion summary to the user and finish the task. Do not call any more tools.'
-      : 'The action was rejected. Please use the information you have gathered to complete the task using a different approach. Produce any required documents or artifacts now.';
+    const completionHint =
+      decision === 'approved'
+        ? 'The approved action has been executed. Please provide a brief completion summary to the user and finish the task. Do not call any more tools.'
+        : 'The action was rejected. Please use the information you have gathered to complete the task using a different approach. Produce any required documents or artifacts now.';
 
     const messages: AgenticMessage[] = [
       ...(session.messages as AgenticMessage[]),
@@ -508,10 +624,15 @@ export class AgentRunnerService {
       `Task: ${task}`,
       context.goalId ? `Goal ID: ${context.goalId}` : null,
       context.taskId ? `Task ID: ${context.taskId}` : null,
-    ].filter(Boolean).join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
-  private async buildSystemPrompt(userId: string, goalId?: string): Promise<string> {
+  private async buildSystemPrompt(
+    userId: string,
+    goalId?: string,
+  ): Promise<string> {
     const [memoryFacts, userProfile] = await Promise.allSettled([
       this.memory.retrieveForContext(userId, {
         query: 'user goals preferences habits',
@@ -527,21 +648,26 @@ export class AgentRunnerService {
     void goalId; // used by goal_context tool directly
 
     return buildAgenticSystemPrompt({
-      userName: memoryFacts.status === 'rejected' ? undefined :
-        (userProfile.status === 'fulfilled' && !userProfile.value.error
-          ? (userProfile.value.data as { display_name?: string } | null)?.display_name
-          : undefined),
+      userName:
+        memoryFacts.status === 'rejected'
+          ? undefined
+          : userProfile.status === 'fulfilled' && !userProfile.value.error
+            ? (userProfile.value.data as { display_name?: string } | null)
+                ?.display_name
+            : undefined,
       memoryFacts: memoryFacts.status === 'fulfilled' ? memoryFacts.value : [],
       todayDate: new Date().toISOString().split('T')[0],
     });
   }
 
   /** Compress early turns to free up context space */
-  private async summarizeEarlyTurns(messages: AgenticMessage[]): Promise<AgenticMessage[]> {
+  private async summarizeEarlyTurns(
+    messages: AgenticMessage[],
+  ): Promise<AgenticMessage[]> {
     // Keep the first user message and last 10 turns, summarize the middle
     if (messages.length < 10) return messages;
 
-    const firstMsg = messages[0]!;
+    const firstMsg = messages[0];
     const recentMsgs = messages.slice(-10);
 
     const middleMsgs = messages.slice(1, -10);
@@ -550,14 +676,21 @@ export class AgentRunnerService {
     const summary = await this.llm.complete({
       taskType: 'MEMORY_SYNTHESIS' as never,
       userMessage: `Summarize these conversation turns:\n${middleText}`,
-      systemPrompt: 'Briefly summarize what happened in these agent loop turns. Focus on key findings and decisions made.',
+      systemPrompt:
+        'Briefly summarize what happened in these agent loop turns. Focus on key findings and decisions made.',
       maxTokens: 500,
     });
 
     return [
       firstMsg,
-      { role: 'user' as const, content: `[CONTEXT SUMMARY — earlier turns condensed]\n${summary}` },
-      { role: 'assistant' as const, content: 'Understood. Continuing from context summary.' },
+      {
+        role: 'user' as const,
+        content: `[CONTEXT SUMMARY — earlier turns condensed]\n${summary}`,
+      },
+      {
+        role: 'assistant' as const,
+        content: 'Understood. Continuing from context summary.',
+      },
       ...recentMsgs,
     ];
   }

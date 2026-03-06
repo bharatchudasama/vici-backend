@@ -34,10 +34,23 @@ export class StagnationService {
       .eq('user_id', userId)
       .single();
 
-    const deadline = new Date((goal as { target_date: string } | null)?.target_date ?? today.toISOString().slice(0, 10));
-    const startDate = new Date((goal as { start_date: string } | null)?.start_date ?? (goal as { created_at: string } | null)?.created_at ?? today.toISOString().slice(0, 10));
-    const totalDurationDays = Math.max(1, (deadline.getTime() - startDate.getTime()) / 86_400_000);
-    const daysElapsed = Math.max(1, (today.getTime() - startDate.getTime()) / 86_400_000);
+    const deadline = new Date(
+      (goal as { target_date: string } | null)?.target_date ??
+        today.toISOString().slice(0, 10),
+    );
+    const startDate = new Date(
+      (goal as { start_date: string } | null)?.start_date ??
+        (goal as { created_at: string } | null)?.created_at ??
+        today.toISOString().slice(0, 10),
+    );
+    const totalDurationDays = Math.max(
+      1,
+      (deadline.getTime() - startDate.getTime()) / 86_400_000,
+    );
+    const daysElapsed = Math.max(
+      1,
+      (today.getTime() - startDate.getTime()) / 86_400_000,
+    );
 
     // ── 2. Milestone counts ──────────────────────────────────────────────
     const { data: allMs } = await this.supabase.admin
@@ -45,12 +58,13 @@ export class StagnationService {
       .select('id, status, completed, completed_at, week_number, week_end_date')
       .eq('user_id', userId)
       .in('status', ['pending', 'active', 'completed', 'missed'])
-      .in('phase_id',
-        (await this.supabase.admin
+      .in(
+        'phase_id',
+        await this.supabase.admin
           .from('goal_phases')
           .select('id')
           .eq('goal_id', goalId)
-          .then((r) => (r.data ?? []).map((p: { id: string }) => p.id)))
+          .then((r) => (r.data ?? []).map((p: { id: string }) => p.id)),
       );
 
     const milestones = (allMs ?? []) as Array<{
@@ -62,8 +76,12 @@ export class StagnationService {
       week_end_date: string | null;
     }>;
 
-    const completedMs = milestones.filter((m) => m.status === 'completed' || m.completed);
-    const pendingMs   = milestones.filter((m) => m.status === 'pending' || m.status === 'active');
+    const completedMs = milestones.filter(
+      (m) => m.status === 'completed' || m.completed,
+    );
+    const pendingMs = milestones.filter(
+      (m) => m.status === 'pending' || m.status === 'active',
+    );
     const remainingCount = pendingMs.length;
     const completedCount = completedMs.length;
 
@@ -82,7 +100,9 @@ export class StagnationService {
 
       // Slip vs hard deadline
       if (projectedDate > deadline) {
-        hardDeadlineSlipPct = (projectedDate.getTime() - deadline.getTime()) / (totalDurationDays * 86_400_000);
+        hardDeadlineSlipPct =
+          (projectedDate.getTime() - deadline.getTime()) /
+          (totalDurationDays * 86_400_000);
       }
     }
 
@@ -93,7 +113,8 @@ export class StagnationService {
 
     if (projectedDate && projectedDate > currentWeekEnd) {
       const weekDuration = 7 * 86_400_000;
-      weeklySlipPct = (projectedDate.getTime() - currentWeekEnd.getTime()) / weekDuration;
+      weeklySlipPct =
+        (projectedDate.getTime() - currentWeekEnd.getTime()) / weekDuration;
     }
 
     // ── 6. Consecutive missed scheduled_blocks ────────────────────────────
@@ -103,10 +124,14 @@ export class StagnationService {
     const missedWeeks = await this.getMissedWeeks(goalId, userId, today);
 
     // ── 8. Output-first mode: capacity < 25% of remaining work ──────────
-    const remainingDays = Math.max(0, (deadline.getTime() - today.getTime()) / 86_400_000);
+    const remainingDays = Math.max(
+      0,
+      (deadline.getTime() - today.getTime()) / 86_400_000,
+    );
     // Estimate capacity assuming avg 1 milestone per working day
     const workingDaysRemaining = remainingDays * (5 / 7);
-    const outputFirstMode = remainingCount > 0 && workingDaysRemaining < remainingCount * 0.25;
+    const outputFirstMode =
+      remainingCount > 0 && workingDaysRemaining < remainingCount * 0.25;
 
     // ── 9. Determine severity ────────────────────────────────────────────
     const triggers = [
@@ -118,8 +143,8 @@ export class StagnationService {
 
     let severity: StagnationAnalysis['severity'] = 'none';
     if (triggerCount >= 3 || outputFirstMode) severity = 'severe';
-    else if (triggerCount === 2)              severity = 'moderate';
-    else if (triggerCount === 1)              severity = 'mild';
+    else if (triggerCount === 2) severity = 'moderate';
+    else if (triggerCount === 1) severity = 'mild';
 
     const is_stagnant = severity !== 'none';
 
@@ -128,7 +153,8 @@ export class StagnationService {
       severity,
       consecutive_missed_blocks: consecutiveMissed,
       velocity_per_day: Math.round(velocity * 100) / 100,
-      projected_completion_date: projectedDate?.toISOString().slice(0, 10) ?? null,
+      projected_completion_date:
+        projectedDate?.toISOString().slice(0, 10) ?? null,
       weekly_slip_pct: Math.round(weeklySlipPct * 100) / 100,
       hard_deadline_slip_pct: Math.round(hardDeadlineSlipPct * 100) / 100,
       output_first_mode: outputFirstMode,
@@ -161,12 +187,18 @@ export class StagnationService {
     return count;
   }
 
-  private async getMissedWeeks(goalId: string, userId: string, today: Date): Promise<number[]> {
+  private async getMissedWeeks(
+    goalId: string,
+    userId: string,
+    today: Date,
+  ): Promise<number[]> {
     const todayStr = today.toISOString().slice(0, 10);
 
     const { data } = await this.supabase.admin
       .from('weekly_outcomes')
-      .select('week_number, week_end, status, milestones_total, milestones_completed')
+      .select(
+        'week_number, week_end, status, milestones_total, milestones_completed',
+      )
       .eq('goal_id', goalId)
       .eq('user_id', userId)
       .lt('week_end', todayStr)
@@ -180,7 +212,12 @@ export class StagnationService {
     }>;
 
     return weeks
-      .filter((w) => w.status === 'missed' || (w.milestones_completed < w.milestones_total && w.status !== 'completed'))
+      .filter(
+        (w) =>
+          w.status === 'missed' ||
+          (w.milestones_completed < w.milestones_total &&
+            w.status !== 'completed'),
+      )
       .map((w) => w.week_number);
   }
 }

@@ -9,7 +9,12 @@ import { randomUUID } from 'crypto';
 @AgentToolProvider({ category: 'document', optional: false })
 export class DocumentTool {
   getTools(): AgentTool[] {
-    return [tagTool(this.createDocumentTool(), { category: 'document', optional: false })];
+    return [
+      tagTool(this.createDocumentTool(), {
+        category: 'document',
+        optional: false,
+      }),
+    ];
   }
 
   private createDocumentTool(): AgentTool {
@@ -23,7 +28,10 @@ export class DocumentTool {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'Document title' },
-          content: { type: 'string', description: 'Markdown content of the document' },
+          content: {
+            type: 'string',
+            description: 'Markdown content of the document',
+          },
           doc_type: {
             type: 'string',
             enum: ['research', 'plan', 'report', 'summary', 'draft', 'other'],
@@ -46,10 +54,12 @@ export class DocumentTool {
 
           return artifactResult(
             artifact,
-            `Document created: "${artifact.title}" (${(artifact.content as string).length} chars)`,
+            `Document created: "${artifact.title}" (${artifact.content.length} chars)`,
           );
         } catch (err) {
-          return errorResult(`create_document failed: ${(err as Error).message}`);
+          return errorResult(
+            `create_document failed: ${(err as Error).message}`,
+          );
         }
       },
     };

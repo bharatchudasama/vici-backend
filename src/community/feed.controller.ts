@@ -13,12 +13,21 @@ import { FeedService } from './feed.service.js';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
-import type { CreatePostDto, UploadUrlRequest, UploadUrlResponse } from './interfaces/feed.interface.js';
+import type {
+  CreatePostDto,
+  UploadUrlRequest,
+  UploadUrlResponse,
+} from './interfaces/feed.interface.js';
 import { SupabaseService } from '../supabase/supabase.service.js';
 
 const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-  'video/mp4', 'video/quicktime', 'video/webm',
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
 ]);
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -56,7 +65,9 @@ export class FeedController {
     if (isNaN(cursor.getTime())) {
       throw new BadRequestException('Invalid cursor date format');
     }
-    const limit = limitStr ? Math.min(50, Math.max(1, parseInt(limitStr, 10))) : 20;
+    const limit = limitStr
+      ? Math.min(50, Math.max(1, parseInt(limitStr, 10)))
+      : 20;
     return this.feedService.getFeed(user.id, cursor, limit);
   }
 
@@ -76,8 +87,10 @@ export class FeedController {
     @CurrentUser() user: AuthUser,
     @Body() body: UploadUrlRequest,
   ): Promise<UploadUrlResponse> {
-    if (!body.file_name?.trim()) throw new BadRequestException('file_name is required');
-    if (!body.content_type?.trim()) throw new BadRequestException('content_type is required');
+    if (!body.file_name?.trim())
+      throw new BadRequestException('file_name is required');
+    if (!body.content_type?.trim())
+      throw new BadRequestException('content_type is required');
     if (!ALLOWED_MIME_TYPES.has(body.content_type)) {
       throw new BadRequestException(
         `content_type must be one of: ${[...ALLOWED_MIME_TYPES].join(', ')}`,
@@ -92,7 +105,9 @@ export class FeedController {
       .createSignedUploadUrl(path, { upsert: false });
 
     if (error || !data) {
-      this.logger.error(`createSignedUploadUrl failed: ${error?.message ?? 'unknown'}`);
+      this.logger.error(
+        `createSignedUploadUrl failed: ${error?.message ?? 'unknown'}`,
+      );
       throw new BadRequestException('Failed to create upload URL');
     }
 
@@ -113,10 +128,7 @@ export class FeedController {
    * Body: { content, post_type?, goal_id?, visibility?, media_urls? }
    */
   @Post('posts')
-  async createPost(
-    @CurrentUser() user: AuthUser,
-    @Body() body: CreatePostDto,
-  ) {
+  async createPost(@CurrentUser() user: AuthUser, @Body() body: CreatePostDto) {
     if (!body.content?.trim()) {
       throw new BadRequestException('content is required');
     }
@@ -137,7 +149,9 @@ export class FeedController {
         .select('active_goal_domain')
         .eq('user_id', user.id)
         .maybeSingle();
-      domain = (mp as { active_goal_domain?: string } | null)?.active_goal_domain ?? null;
+      domain =
+        (mp as { active_goal_domain?: string } | null)?.active_goal_domain ??
+        null;
     }
 
     return this.feedService.createPost(user.id, body, domain);

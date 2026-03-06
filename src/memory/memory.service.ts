@@ -68,13 +68,17 @@ export class MemoryService {
     // ── Primary: mem0 semantic search ─────────────────────────────────────
     try {
       const query = options?.query ?? 'user profile goals habits preferences';
-      const mem0Result = await this.mem0.search(query, { user_id: userId }) as Mem0SearchResult;
+      const mem0Result = (await this.mem0.search(query, {
+        user_id: userId,
+      })) as Mem0SearchResult;
       const mem0Ids = (mem0Result?.results ?? [])
         .filter((r) => (r.score ?? 0) >= MEMORY_SIMILARITY_THRESHOLD)
         .slice(0, limit)
         .map((r) => r.id)
         .filter((id): id is string => !!id);
-      this.logger.debug(`mem0 search: ${(mem0Result?.results ?? []).length} results → ${mem0Ids.length} above threshold ${MEMORY_SIMILARITY_THRESHOLD}`);
+      this.logger.debug(
+        `mem0 search: ${(mem0Result?.results ?? []).length} results → ${mem0Ids.length} above threshold ${MEMORY_SIMILARITY_THRESHOLD}`,
+      );
 
       if (mem0Ids.length > 0) {
         // Filter against local store to exclude expired/deleted/archived
@@ -89,11 +93,15 @@ export class MemoryService {
           .limit(limit);
 
         if (data && data.length > 0) {
-          return (data as Pick<MemoryStoreRow, 'content' | 'tier'>[]).map((r) => r.content);
+          return (data as Pick<MemoryStoreRow, 'content' | 'tier'>[]).map(
+            (r) => r.content,
+          );
         }
       }
     } catch (err) {
-      this.logger.warn(`mem0 search unavailable, degrading to local store: ${String(err)}`);
+      this.logger.warn(
+        `mem0 search unavailable, degrading to local store: ${String(err)}`,
+      );
     }
 
     // ── Degraded mode: query local memory_store directly ──────────────────
@@ -120,7 +128,10 @@ export class MemoryService {
     return (data ?? []) as MemoryStoreRow[];
   }
 
-  async softDelete(userId: string, memoryId: string): Promise<{ deleted: boolean; reason?: string }> {
+  async softDelete(
+    userId: string,
+    memoryId: string,
+  ): Promise<{ deleted: boolean; reason?: string }> {
     // Fetch the row first to check tier
     const { data, error } = await this.supabase.admin
       .from('memory_store')
@@ -150,15 +161,22 @@ export class MemoryService {
     // Also remove from mem0 (non-core only — core stays in mem0 for recovery)
     if (row.tier !== 'core' && row.mem0_id) {
       void this.mem0.delete(row.mem0_id).catch((err: unknown) => {
-        this.logger.warn(`mem0 delete failed for ${row.mem0_id}: ${String(err)}`);
+        this.logger.warn(
+          `mem0 delete failed for ${row.mem0_id}: ${String(err)}`,
+        );
       });
     }
 
-    const coreNote = row.tier === 'core' ? 'Core memory soft-deleted (flagged for review)' : undefined;
+    const coreNote =
+      row.tier === 'core'
+        ? 'Core memory soft-deleted (flagged for review)'
+        : undefined;
     return { deleted: true, ...(coreNote ? { reason: coreNote } : {}) };
   }
 
-  async getContextDebug(userId: string): Promise<{ facts: string[]; source: string }> {
+  async getContextDebug(
+    userId: string,
+  ): Promise<{ facts: string[]; source: string }> {
     const facts = await this.retrieveForContext(userId);
     return {
       facts,
@@ -174,7 +192,7 @@ export class MemoryService {
     limit: number,
     goalId?: string,
   ): Promise<string[]> {
-    let query = this.supabase.admin
+    const query = this.supabase.admin
       .from('memory_store')
       .select('content')
       .eq('user_id', userId)

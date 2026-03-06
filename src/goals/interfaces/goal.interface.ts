@@ -4,17 +4,17 @@
  * Do NOT add healthcare/medical — map such goals to FITNESS or OTHER.
  */
 export enum GoalDomain {
-  ENGINEERING      = 'ENGINEERING',       // software, hardware, systems, data
-  ENTREPRENEURSHIP = 'ENTREPRENEURSHIP',  // startups, SaaS, product, business
-  CAREER           = 'CAREER',            // job search, promotion, networking, freelancing
-  LEARNING         = 'LEARNING',          // self-education, courses, skill acquisition
-  EXAM_PREP        = 'EXAM_PREP',         // GRE, GMAT, bar exam, coding interviews, certs
-  ACADEMIA         = 'ACADEMIA',          // thesis, research papers, PhD, university
-  FITNESS          = 'FITNESS',           // training, sports, body composition, performance
-  CREATIVE         = 'CREATIVE',          // writing, art, music, design, content, film
-  FINANCE          = 'FINANCE',           // saving, investing, budgeting, FIRE
-  PRODUCTIVITY     = 'PRODUCTIVITY',      // habits, routines, time management, systems
-  OTHER            = 'OTHER',             // catch-all
+  ENGINEERING = 'ENGINEERING', // software, hardware, systems, data
+  ENTREPRENEURSHIP = 'ENTREPRENEURSHIP', // startups, SaaS, product, business
+  CAREER = 'CAREER', // job search, promotion, networking, freelancing
+  LEARNING = 'LEARNING', // self-education, courses, skill acquisition
+  EXAM_PREP = 'EXAM_PREP', // GRE, GMAT, bar exam, coding interviews, certs
+  ACADEMIA = 'ACADEMIA', // thesis, research papers, PhD, university
+  FITNESS = 'FITNESS', // training, sports, body composition, performance
+  CREATIVE = 'CREATIVE', // writing, art, music, design, content, film
+  FINANCE = 'FINANCE', // saving, investing, budgeting, FIRE
+  PRODUCTIVITY = 'PRODUCTIVITY', // habits, routines, time management, systems
+  OTHER = 'OTHER', // catch-all
 }
 
 /** Milestone as returned by the LLM breakdown JSON. */

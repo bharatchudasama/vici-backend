@@ -15,7 +15,10 @@ export class TaskTool {
       tagTool(this.taskListTool(), { category: 'task', optional: false }),
       tagTool(this.goalContextTool(), { category: 'task', optional: false }),
       tagTool(this.userProfileTool(), { category: 'task', optional: false }),
-      tagTool(this.markTaskCompleteTool(), { category: 'task', optional: true }),
+      tagTool(this.markTaskCompleteTool(), {
+        category: 'task',
+        optional: true,
+      }),
     ];
   }
 
@@ -23,7 +26,8 @@ export class TaskTool {
     const supabase = this.supabase;
     return {
       name: 'task_list',
-      description: "List the user's current tasks and habits for today or this week.",
+      description:
+        "List the user's current tasks and habits for today or this week.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -32,7 +36,10 @@ export class TaskTool {
             enum: ['pending', 'completed', 'all'],
             description: 'Filter by status (default: pending)',
           },
-          limit: { type: 'number', description: 'Max tasks to return (default: 20)' },
+          limit: {
+            type: 'number',
+            description: 'Max tasks to return (default: 20)',
+          },
         },
         required: [],
       },
@@ -43,7 +50,10 @@ export class TaskTool {
         context: AgentContext,
       ) {
         const status = (params['status'] as string | undefined) ?? 'pending';
-        const limit = Math.min(50, (params['limit'] as number | undefined) ?? 20);
+        const limit = Math.min(
+          50,
+          (params['limit'] as number | undefined) ?? 20,
+        );
 
         try {
           let query = supabase.admin
@@ -65,14 +75,17 @@ export class TaskTool {
             return textResult(`No ${status} tasks found.`);
           }
 
-          const lines = (data as Array<{
-            id: string;
-            title: string;
-            task_type: string;
-            status: string;
-            due_at?: string;
-          }>).map((t) =>
-            `- [${t.status}] ${t.title} (${t.task_type})${t.due_at ? ` — due ${t.due_at}` : ''}`,
+          const lines = (
+            data as Array<{
+              id: string;
+              title: string;
+              task_type: string;
+              status: string;
+              due_at?: string;
+            }>
+          ).map(
+            (t) =>
+              `- [${t.status}] ${t.title} (${t.task_type})${t.due_at ? ` — due ${t.due_at}` : ''}`,
           );
 
           return textResult(`Tasks (${data.length}):\n${lines.join('\n')}`);
@@ -87,11 +100,16 @@ export class TaskTool {
     const supabase = this.supabase;
     return {
       name: 'goal_context',
-      description: "Retrieve the user's active goals with their phases and milestones.",
+      description:
+        "Retrieve the user's active goals with their phases and milestones.",
       inputSchema: {
         type: 'object',
         properties: {
-          goal_id: { type: 'string', description: 'Specific goal ID (optional — returns all active goals if omitted)' },
+          goal_id: {
+            type: 'string',
+            description:
+              'Specific goal ID (optional — returns all active goals if omitted)',
+          },
         },
         required: [],
       },
@@ -114,8 +132,10 @@ export class TaskTool {
 
           const { data: goals, error } = await goalsQuery.limit(5);
 
-          if (error) return errorResult(`goal_context failed: ${error.message}`);
-          if (!goals || goals.length === 0) return textResult('No active goals found.');
+          if (error)
+            return errorResult(`goal_context failed: ${error.message}`);
+          if (!goals || goals.length === 0)
+            return textResult('No active goals found.');
 
           const lines: string[] = [];
           for (const goal of goals as Array<{
@@ -130,7 +150,8 @@ export class TaskTool {
             lines.push(`ID: ${goal.id}`);
             lines.push(`Domain: ${goal.domain} | Status: ${goal.status}`);
             if (goal.target_date) lines.push(`Target: ${goal.target_date}`);
-            if (goal.description) lines.push(`Description: ${goal.description}`);
+            if (goal.description)
+              lines.push(`Description: ${goal.description}`);
 
             // Fetch phases
             const { data: phases } = await supabase.admin
@@ -141,7 +162,11 @@ export class TaskTool {
 
             if (phases && phases.length > 0) {
               lines.push('Phases:');
-              for (const p of phases as Array<{ phase_number: number; title: string; status: string }>) {
+              for (const p of phases as Array<{
+                phase_number: number;
+                title: string;
+                status: string;
+              }>) {
                 lines.push(`  ${p.phase_number}. ${p.title} [${p.status}]`);
               }
             }
@@ -161,7 +186,8 @@ export class TaskTool {
     const supabase = this.supabase;
     return {
       name: 'user_profile',
-      description: "Get the user's profile including name, skill level, and preferences.",
+      description:
+        "Get the user's profile including name, skill level, and preferences.",
       inputSchema: { type: 'object', properties: {}, required: [] },
       riskTier: 0,
       async execute(
@@ -187,10 +213,10 @@ export class TaskTool {
 
           return textResult(
             `User Profile:\n` +
-            `Name: ${profile.display_name ?? 'Unknown'}\n` +
-            `Skill Level: ${profile.skill_level ?? 0}/100\n` +
-            `Timezone: ${profile.timezone ?? 'UTC'}\n` +
-            `Plan: ${profile.subscription_tier ?? 'free'}`,
+              `Name: ${profile.display_name ?? 'Unknown'}\n` +
+              `Skill Level: ${profile.skill_level ?? 0}/100\n` +
+              `Timezone: ${profile.timezone ?? 'UTC'}\n` +
+              `Plan: ${profile.subscription_tier ?? 'free'}`,
           );
         } catch (err) {
           return errorResult(`user_profile failed: ${(err as Error).message}`);
@@ -207,7 +233,10 @@ export class TaskTool {
       inputSchema: {
         type: 'object',
         properties: {
-          task_id: { type: 'string', description: 'Task ID to mark as complete' },
+          task_id: {
+            type: 'string',
+            description: 'Task ID to mark as complete',
+          },
         },
         required: ['task_id'],
       },
@@ -221,15 +250,23 @@ export class TaskTool {
         try {
           const { error } = await supabase.admin
             .from('tasks')
-            .update({ status: 'completed', completed_at: new Date().toISOString() })
+            .update({
+              status: 'completed',
+              completed_at: new Date().toISOString(),
+            })
             .eq('id', params['task_id'] as string)
             .eq('user_id', context.userId);
 
-          if (error) return errorResult(`mark_task_complete failed: ${error.message}`);
+          if (error)
+            return errorResult(`mark_task_complete failed: ${error.message}`);
 
-          return textResult(`Task ${params['task_id'] as string} marked as completed.`);
+          return textResult(
+            `Task ${params['task_id'] as string} marked as completed.`,
+          );
         } catch (err) {
-          return errorResult(`mark_task_complete failed: ${(err as Error).message}`);
+          return errorResult(
+            `mark_task_complete failed: ${(err as Error).message}`,
+          );
         }
       },
     };

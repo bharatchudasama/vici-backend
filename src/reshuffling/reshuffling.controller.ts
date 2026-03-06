@@ -44,10 +44,7 @@ export class ReshufflingController {
    * Get the current pending reshuffle diff (side-by-side old_plan vs new_plan).
    */
   @Get('goals/:id/reshuffle/diff')
-  async getDiff(
-    @Param('id') goalId: string,
-    @CurrentUser() user: AuthUser,
-  ) {
+  async getDiff(@Param('id') goalId: string, @CurrentUser() user: AuthUser) {
     const diff = await this.reshuffling.getDiff(goalId, user.id);
     return { diff };
   }

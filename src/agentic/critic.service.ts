@@ -5,7 +5,11 @@ import {
   CRITIC_SYSTEM,
   buildCriticMessage,
 } from '../llm/prompts/critic.prompt.js';
-import type { AgentArtifact, CriticResult, TaskIntent } from './interfaces/agentic.interface.js';
+import type {
+  AgentArtifact,
+  CriticResult,
+  TaskIntent,
+} from './interfaces/agentic.interface.js';
 
 const PASS_THRESHOLD = 0.75;
 const MAX_RETRIES = 3;
@@ -26,7 +30,9 @@ export class CriticService {
     attempt = 1,
   ): Promise<CriticResult> {
     if (attempt > MAX_RETRIES) {
-      this.logger.warn(`[Critic] max retries (${MAX_RETRIES}) reached for "${artifact.title}"`);
+      this.logger.warn(
+        `[Critic] max retries (${MAX_RETRIES}) reached for "${artifact.title}"`,
+      );
       return { passed: true, score: 0.5, issues: [], patch_plan: '', attempt };
     }
 
@@ -45,7 +51,10 @@ export class CriticService {
       const parsed = JSON.parse(this.extractJson(raw)) as Partial<CriticResult>;
       const result: CriticResult = {
         passed: parsed.passed ?? true,
-        score: typeof parsed.score === 'number' ? Math.min(1, Math.max(0, parsed.score)) : 0.8,
+        score:
+          typeof parsed.score === 'number'
+            ? Math.min(1, Math.max(0, parsed.score))
+            : 0.8,
         issues: Array.isArray(parsed.issues) ? parsed.issues : [],
         patch_plan: parsed.patch_plan ?? '',
         attempt,
@@ -83,7 +92,7 @@ export class CriticService {
 
   private extractJson(raw: string): string {
     const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced) return fenced[1]!.trim();
+    if (fenced) return fenced[1].trim();
     const start = raw.indexOf('{');
     const end = raw.lastIndexOf('}');
     if (start !== -1 && end !== -1) return raw.slice(start, end + 1);

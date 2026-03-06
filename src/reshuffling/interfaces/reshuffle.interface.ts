@@ -20,16 +20,16 @@ export interface WeeklyPlanSnapshot {
 
 /** The changes section of a reshuffle proposal. */
 export interface ReshuffleChanges {
-  dropped: MilestoneSummary[];       // removed because no capacity
-  compressed: MilestoneSummary[];    // kept but moved to a later week
-  preserved: MilestoneSummary[];     // unchanged high-priority milestones
+  dropped: MilestoneSummary[]; // removed because no capacity
+  compressed: MilestoneSummary[]; // kept but moved to a later week
+  preserved: MilestoneSummary[]; // unchanged high-priority milestones
 }
 
 /** The tradeoffs section shown in the side-by-side diff UI. */
 export interface ReshuffleTradeoffs {
-  preserved_outcomes: string[];  // e.g. "Core contribution intact"
-  sacrificed: string[];          // e.g. "Secondary dataset dropped"
-  llm_explanation: string;       // LLM's priority reasoning
+  preserved_outcomes: string[]; // e.g. "Core contribution intact"
+  sacrificed: string[]; // e.g. "Secondary dataset dropped"
+  llm_explanation: string; // LLM's priority reasoning
 }
 
 /** Full reshuffle proposal returned to the client and stored in reshuffle_history. */
@@ -41,7 +41,7 @@ export interface ReshuffleProposal {
   new_plan: WeeklyPlanSnapshot[];
   changes: ReshuffleChanges;
   tradeoffs: ReshuffleTradeoffs;
-  output_first_mode: boolean;    // true when capacity < 25% of remaining work
+  output_first_mode: boolean; // true when capacity < 25% of remaining work
   created_at: string;
 }
 
@@ -50,12 +50,12 @@ export interface StagnationAnalysis {
   is_stagnant: boolean;
   severity: 'none' | 'mild' | 'moderate' | 'severe';
   consecutive_missed_blocks: number;
-  velocity_per_day: number;        // milestones completed per day
+  velocity_per_day: number; // milestones completed per day
   projected_completion_date: string | null;
-  weekly_slip_pct: number;         // % slip vs current week deadline
-  hard_deadline_slip_pct: number;  // % slip vs goal target_date
-  output_first_mode: boolean;      // capacity < 25% of remaining work
-  missed_weeks: number[];          // week_numbers that are missed
+  weekly_slip_pct: number; // % slip vs current week deadline
+  hard_deadline_slip_pct: number; // % slip vs goal target_date
+  output_first_mode: boolean; // capacity < 25% of remaining work
+  missed_weeks: number[]; // week_numbers that are missed
   remaining_milestones: number;
   completed_milestones: number;
 }
@@ -68,7 +68,7 @@ export interface HardConstraints {
 
 /** Soft preferences from user_profiles. */
 export interface SoftPreferences {
-  energy_patterns: Record<string, string>;   // {morning:'high', afternoon:'medium', evening:'low'}
+  energy_patterns: Record<string, string>; // {morning:'high', afternoon:'medium', evening:'low'}
   working_hours: { start: string; end: string };
 }
 

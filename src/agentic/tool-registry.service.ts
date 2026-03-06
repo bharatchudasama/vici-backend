@@ -50,7 +50,9 @@ export class ToolRegistryService implements OnModuleInit {
   onModuleInit(): void {
     this.discoverTools();
     // Wire use_tool lookup so it can call registry tools
-    const toolMap = new Map<string, AgentTool>(this.rawTools.map((t) => [t.name, t]));
+    const toolMap = new Map<string, AgentTool>(
+      this.rawTools.map((t) => [t.name, t]),
+    );
     this.useToolTool.setToolLookup((name) => toolMap.get(name));
     // Seed built-in tools to DB (fire-and-forget)
     void this.seedBuiltInTools();
@@ -81,7 +83,9 @@ export class ToolRegistryService implements OnModuleInit {
           tagTool(tool, meta);
           this.rawTools.push(tool);
         }
-        this.logger.log(`Discovered ${tools.length} tool(s) from ${metatype.name}`);
+        this.logger.log(
+          `Discovered ${tools.length} tool(s) from ${metatype.name}`,
+        );
       } catch (err) {
         this.logger.error(`Failed to get tools from ${metatype.name}`, err);
       }
@@ -135,7 +139,12 @@ export class ToolRegistryService implements OnModuleInit {
                 permissions,
               ),
               async (t, params, toolCallId, context: AgentContext) => {
-                const pending = buildPendingApproval(t, params, toolCallId, context.sessionId);
+                const pending = buildPendingApproval(
+                  t,
+                  params,
+                  toolCallId,
+                  context.sessionId,
+                );
                 await onNonReversible(pending);
               },
             ),
@@ -162,13 +171,21 @@ export class ToolRegistryService implements OnModuleInit {
   ): Promise<import('./tools/agent-tool.types.js').AgentToolResult> {
     const tool = this.rawTools.find((t) => t.name === name);
     if (!tool) {
-      return { content: [{ type: 'text' as const, text: `Tool not found: ${name}` }], isError: true };
+      return {
+        content: [{ type: 'text' as const, text: `Tool not found: ${name}` }],
+        isError: true,
+      };
     }
     return tool.execute(toolCallId, params, context, undefined);
   }
 
   /** Get tool info for listing */
-  getToolInfoList(): Array<{ name: string; description: string; riskTier: number; requiresPermission?: string }> {
+  getToolInfoList(): Array<{
+    name: string;
+    description: string;
+    riskTier: number;
+    requiresPermission?: string;
+  }> {
     return this.rawTools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -181,7 +198,17 @@ export class ToolRegistryService implements OnModuleInit {
    * Semantic search over tool_registry using pgvector.
    * Falls back to keyword filter if embedding or DB call fails.
    */
-  async searchTools(query: string, limit = 8): Promise<Array<{ name: string; description: string; riskTier: number; similarity: number }>> {
+  async searchTools(
+    query: string,
+    limit = 8,
+  ): Promise<
+    Array<{
+      name: string;
+      description: string;
+      riskTier: number;
+      similarity: number;
+    }>
+  > {
     try {
       const embedding = await this.llm.embed(query);
       const { data, error } = await this.supabase.admin.rpc('match_tools', {
@@ -190,7 +217,12 @@ export class ToolRegistryService implements OnModuleInit {
         threshold: 0.2,
       });
       if (error) throw new Error(error.message);
-      const rows = (data ?? []) as Array<{ tool_name: string; description: string; is_reversible: boolean; similarity: number }>;
+      const rows = (data ?? []) as Array<{
+        tool_name: string;
+        description: string;
+        is_reversible: boolean;
+        similarity: number;
+      }>;
       // Enrich with in-memory riskTier (DB stores is_reversible as bool, not numeric tier)
       return rows.map((r) => {
         const inMem = this.rawTools.find((t) => t.name === r.tool_name);
@@ -202,13 +234,24 @@ export class ToolRegistryService implements OnModuleInit {
         };
       });
     } catch (err) {
-      this.logger.warn(`searchTools embedding failed, falling back to keyword: ${(err as Error).message}`);
+      this.logger.warn(
+        `searchTools embedding failed, falling back to keyword: ${(err as Error).message}`,
+      );
       // Keyword fallback
       const q = query.toLowerCase();
       return this.rawTools
-        .filter((t) => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q))
+        .filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.description.toLowerCase().includes(q),
+        )
         .slice(0, limit)
-        .map((t) => ({ name: t.name, description: t.description, riskTier: t.riskTier, similarity: 0 }));
+        .map((t) => ({
+          name: t.name,
+          description: t.description,
+          riskTier: t.riskTier,
+          similarity: 0,
+        }));
     }
   }
 
@@ -222,25 +265,35 @@ export class ToolRegistryService implements OnModuleInit {
         const embeddingText = `${tool.name}\n${tool.description}`;
         const embedding = await this.llm.embed(embeddingText);
 
-        await this.supabase.admin.from('tool_registry').upsert({
-          tool_name: tool.name,
-          description: tool.description,
-          input_schema: tool.inputSchema as unknown as Record<string, unknown>,
-          execution_type: 'builtin',
-          is_reversible: tool.riskTier < 2,
-          requires_permission: tool.requiresPermission ?? null,
-          embedding,
-          is_active: true,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'tool_name' });
+        await this.supabase.admin.from('tool_registry').upsert(
+          {
+            tool_name: tool.name,
+            description: tool.description,
+            input_schema: tool.inputSchema as unknown as Record<
+              string,
+              unknown
+            >,
+            execution_type: 'builtin',
+            is_reversible: tool.riskTier < 2,
+            requires_permission: tool.requiresPermission ?? null,
+            embedding,
+            is_active: true,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'tool_name' },
+        );
 
         seeded++;
       } catch (err) {
-        this.logger.warn(`Failed to seed tool "${tool.name}": ${(err as Error).message}`);
+        this.logger.warn(
+          `Failed to seed tool "${tool.name}": ${(err as Error).message}`,
+        );
       }
     }
 
-    this.logger.log(`Seeded ${seeded}/${this.rawTools.length} tools to tool_registry`);
+    this.logger.log(
+      `Seeded ${seeded}/${this.rawTools.length} tools to tool_registry`,
+    );
   }
 
   private createRecorder(): ToolRecorder {
@@ -251,12 +304,17 @@ export class ToolRegistryService implements OnModuleInit {
         // No-op in-memory; history is in loop detector
       },
       recordOutcome(toolName: string, success: boolean): void {
-        supabase.admin.rpc('record_tool_used', {
-          p_name: toolName,
-          p_success: success,
-        }).then(() => {}, (err: unknown) => {
-          logger.warn(`record_tool_used failed: ${(err as Error).message}`);
-        });
+        supabase.admin
+          .rpc('record_tool_used', {
+            p_name: toolName,
+            p_success: success,
+          })
+          .then(
+            () => {},
+            (err: unknown) => {
+              logger.warn(`record_tool_used failed: ${(err as Error).message}`);
+            },
+          );
       },
     };
   }

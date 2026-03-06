@@ -34,13 +34,25 @@ export class IntentParserService {
       );
       return intent;
     } catch (err) {
-      this.logger.warn(`Intent parsing failed, using defaults: ${(err as Error).message}`);
+      this.logger.warn(
+        `Intent parsing failed, using defaults: ${(err as Error).message}`,
+      );
       return this.buildDefault(task);
     }
   }
 
-  private validate(parsed: Partial<TaskIntent>, originalTask: string): TaskIntent {
-    const validFormats = ['document', 'email', 'code', 'data', 'action', 'answer'];
+  private validate(
+    parsed: Partial<TaskIntent>,
+    originalTask: string,
+  ): TaskIntent {
+    const validFormats = [
+      'document',
+      'email',
+      'code',
+      'data',
+      'action',
+      'answer',
+    ];
     const validRisks = ['low', 'medium', 'high', 'critical'];
 
     return {
@@ -56,7 +68,9 @@ export class IntentParserService {
       required_capabilities: Array.isArray(parsed.required_capabilities)
         ? parsed.required_capabilities
         : [],
-      estimated_complexity: ([1, 2, 3] as const).includes(parsed.estimated_complexity as 1 | 2 | 3)
+      estimated_complexity: ([1, 2, 3] as const).includes(
+        parsed.estimated_complexity as 1 | 2 | 3,
+      )
         ? (parsed.estimated_complexity as 1 | 2 | 3)
         : 2,
       domain: parsed.domain ?? 'general',
@@ -78,7 +92,7 @@ export class IntentParserService {
   private extractJson(raw: string): string {
     // Strip markdown fences if present
     const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced) return fenced[1]!.trim();
+    if (fenced) return fenced[1].trim();
     // Find first { ... } block
     const start = raw.indexOf('{');
     const end = raw.lastIndexOf('}');

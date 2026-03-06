@@ -1,5 +1,8 @@
 import type { AgentTool, AgentToolResult } from '../tools/agent-tool.types.js';
-import type { AgentContext, PendingApprovalRequest } from '../interfaces/agentic.interface.js';
+import type {
+  AgentContext,
+  PendingApprovalRequest,
+} from '../interfaces/agentic.interface.js';
 import { errorResult } from '../tools/agent-tool.types.js';
 
 export type NonReversibleCallback = (
@@ -38,8 +41,8 @@ export function wrapToolWithGuardrail(
       await onNonReversible(tool, params, toolCallId, context);
       return errorResult(
         `Action suspended: "${tool.name}" requires user approval before execution. ` +
-        `The session is now suspended. Once the user approves via POST /api/v1/agentic/sessions/${context.sessionId}/approve, ` +
-        `this tool call will be executed and the loop will resume.`,
+          `The session is now suspended. Once the user approves via POST /api/v1/agentic/sessions/${context.sessionId}/approve, ` +
+          `this tool call will be executed and the loop will resume.`,
       );
     },
   };
@@ -62,7 +65,10 @@ export function buildPendingApproval(
   };
 }
 
-function buildPreview(toolName: string, params: Record<string, unknown>): string {
+function buildPreview(
+  toolName: string,
+  params: Record<string, unknown>,
+): string {
   switch (toolName) {
     case 'send_email': {
       const to = params['to'] as string | undefined;

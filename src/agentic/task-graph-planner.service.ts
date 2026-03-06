@@ -5,7 +5,12 @@ import {
   GRAPH_PLANNER_SYSTEM,
   buildGraphPlannerMessage,
 } from '../llm/prompts/task-graph-planner.prompt.js';
-import type { TaskIntent, TaskGraph, TaskGraphNode, Playbook } from './interfaces/agentic.interface.js';
+import type {
+  TaskIntent,
+  TaskGraph,
+  TaskGraphNode,
+  Playbook,
+} from './interfaces/agentic.interface.js';
 
 @Injectable()
 export class TaskGraphPlannerService {
@@ -24,11 +29,15 @@ export class TaskGraphPlannerService {
     playbooks?: Playbook[],
   ): Promise<TaskGraph> {
     try {
-      const playbookSummary = playbooks && playbooks.length > 0
-        ? playbooks.map((p) =>
-            `- Pattern: "${p.task_pattern}" → tools: ${p.tool_sequence.join(' → ')} (success: ${(p.success_rate * 100).toFixed(0)}%)`
-          ).join('\n')
-        : undefined;
+      const playbookSummary =
+        playbooks && playbooks.length > 0
+          ? playbooks
+              .map(
+                (p) =>
+                  `- Pattern: "${p.task_pattern}" → tools: ${p.tool_sequence.join(' → ')} (success: ${(p.success_rate * 100).toFixed(0)}%)`,
+              )
+              .join('\n')
+          : undefined;
 
       const raw = await this.llm.complete({
         taskType: LlmTaskType.GRAPH_PLAN,
@@ -50,7 +59,9 @@ export class TaskGraphPlannerService {
 
       return graph;
     } catch (err) {
-      this.logger.warn(`[TaskGraphPlanner] planning failed, using default: ${(err as Error).message}`);
+      this.logger.warn(
+        `[TaskGraphPlanner] planning failed, using default: ${(err as Error).message}`,
+      );
       return this.buildDefault(intent);
     }
   }
@@ -60,9 +71,15 @@ export class TaskGraphPlannerService {
    * Nodes with no remaining dependencies come first.
    */
   topoSort(graph: TaskGraph): TaskGraphNode[][] {
-    const nodes = new Map<string, TaskGraphNode>(graph.nodes.map((n) => [n.node_id, n]));
-    const inDegree = new Map<string, number>(graph.nodes.map((n) => [n.node_id, n.depends_on.length]));
-    const dependents = new Map<string, string[]>(graph.nodes.map((n) => [n.node_id, []]));
+    const nodes = new Map<string, TaskGraphNode>(
+      graph.nodes.map((n) => [n.node_id, n]),
+    );
+    const inDegree = new Map<string, number>(
+      graph.nodes.map((n) => [n.node_id, n.depends_on.length]),
+    );
+    const dependents = new Map<string, string[]>(
+      graph.nodes.map((n) => [n.node_id, []]),
+    );
 
     for (const node of graph.nodes) {
       for (const dep of node.depends_on) {
@@ -84,7 +101,9 @@ export class TaskGraphPlannerService {
 
       if (layer.length === 0) {
         // Cycle detected — add all remaining as a single layer
-        this.logger.warn('[TaskGraphPlanner] cycle detected in DAG, flattening');
+        this.logger.warn(
+          '[TaskGraphPlanner] cycle detected in DAG, flattening',
+        );
         for (const nodeId of remaining) {
           layer.push(nodes.get(nodeId)!);
         }
@@ -106,7 +125,11 @@ export class TaskGraphPlannerService {
   }
 
   private validate(parsed: Partial<TaskGraph>, intent: TaskIntent): TaskGraph {
-    if (!parsed.nodes || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) {
+    if (
+      !parsed.nodes ||
+      !Array.isArray(parsed.nodes) ||
+      parsed.nodes.length === 0
+    ) {
       return this.buildDefault(intent);
     }
 
@@ -124,7 +147,9 @@ export class TaskGraphPlannerService {
         depends_on: Array.isArray(node.depends_on) ? node.depends_on : [],
         capability: node.capability,
         tool_hint: node.tool_hint,
-        risk_tier: ([0, 1, 2, 3] as const).includes(node.risk_tier as 0 | 1 | 2 | 3)
+        risk_tier: ([0, 1, 2, 3] as const).includes(
+          node.risk_tier as 0 | 1 | 2 | 3,
+        )
           ? (node.risk_tier as 0 | 1 | 2 | 3)
           : 0,
         is_deliverable: node.is_deliverable ?? false,
@@ -140,7 +165,9 @@ export class TaskGraphPlannerService {
     return {
       goal: parsed.goal ?? intent.desired_outcome,
       nodes: validNodes,
-      parallel_groups: Array.isArray(parsed.parallel_groups) ? parsed.parallel_groups : undefined,
+      parallel_groups: Array.isArray(parsed.parallel_groups)
+        ? parsed.parallel_groups
+        : undefined,
     };
   }
 
@@ -153,8 +180,16 @@ export class TaskGraphPlannerService {
           label: intent.desired_outcome,
           depends_on: [],
           capability: intent.required_capabilities[0] ?? 'general_task',
-          tool_hint: intent.deliverable_format === 'document' ? 'create_document' : undefined,
-          risk_tier: intent.risk_level === 'critical' ? 3 : intent.risk_level === 'high' ? 2 : 1,
+          tool_hint:
+            intent.deliverable_format === 'document'
+              ? 'create_document'
+              : undefined,
+          risk_tier:
+            intent.risk_level === 'critical'
+              ? 3
+              : intent.risk_level === 'high'
+                ? 2
+                : 1,
           is_deliverable: true,
           estimated_tokens: 2000,
         },
@@ -164,7 +199,7 @@ export class TaskGraphPlannerService {
 
   private extractJson(raw: string): string {
     const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (fenced) return fenced[1]!.trim();
+    if (fenced) return fenced[1].trim();
     const start = raw.indexOf('{');
     const end = raw.lastIndexOf('}');
     if (start !== -1 && end !== -1) return raw.slice(start, end + 1);

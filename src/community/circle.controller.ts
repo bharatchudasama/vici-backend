@@ -11,7 +11,11 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { CircleService } from './circle.service.js';
-import { CreateCircleDto, SendMessageDto, AddMemberDto } from './dto/create-circle.dto.js';
+import {
+  CreateCircleDto,
+  SendMessageDto,
+  AddMemberDto,
+} from './dto/create-circle.dto.js';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface.js';
@@ -54,8 +58,16 @@ export class CircleController {
     @Query('limit') limit?: string,
   ) {
     const cursorDate = cursor ? new Date(cursor) : undefined;
-    const pageLimit = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 100);
-    return this.circleService.getMessages(user.id, circleId, cursorDate, pageLimit);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit ?? '20', 10) || 20, 1),
+      100,
+    );
+    return this.circleService.getMessages(
+      user.id,
+      circleId,
+      cursorDate,
+      pageLimit,
+    );
   }
 
   /** POST /api/v1/circles/:id/messages */

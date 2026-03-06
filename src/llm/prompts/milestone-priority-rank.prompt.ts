@@ -50,11 +50,20 @@ export function buildMilestonePriorityRankMessage(params: {
     estimated_duration_minutes: number;
   }>;
 }): string {
-  const { goalTitle, domain, subdomain, targetDate, daysRemaining, reason, milestones } = params;
+  const {
+    goalTitle,
+    domain,
+    subdomain,
+    targetDate,
+    daysRemaining,
+    reason,
+    milestones,
+  } = params;
 
   const milestoneList = milestones
-    .map((m, i) =>
-      `${i + 1}. ID: ${m.id}\n   Title: ${m.title}\n   Effort: ${m.effort_score}/5\n   Duration: ${m.estimated_duration_minutes}min\n   ${m.description ? `Context: ${m.description}` : ''}`,
+    .map(
+      (m, i) =>
+        `${i + 1}. ID: ${m.id}\n   Title: ${m.title}\n   Effort: ${m.effort_score}/5\n   Duration: ${m.estimated_duration_minutes}min\n   ${m.description ? `Context: ${m.description}` : ''}`,
     )
     .join('\n\n');
 

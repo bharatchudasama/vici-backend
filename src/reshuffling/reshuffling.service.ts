@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { LlmRouterService } from '../llm/llm-router.service.js';
 import { LlmTaskType } from '../llm/llm-task-type.enum.js';
@@ -57,7 +62,7 @@ export class ReshufflingService {
     const stagnationAnalysis = await this.stagnation.analyze(goalId, userId);
     this.logger.log(
       `[reshuffle] goal=${goalId} severity=${stagnationAnalysis.severity} ` +
-      `remaining=${stagnationAnalysis.remaining_milestones} output_first=${stagnationAnalysis.output_first_mode}`,
+        `remaining=${stagnationAnalysis.remaining_milestones} output_first=${stagnationAnalysis.output_first_mode}`,
     );
 
     // ── Step 2: Constraint collection ──────────────────────────────────────
@@ -121,12 +126,17 @@ export class ReshufflingService {
     const ranked = this.applyRanking(pendingMilestones, rankedIds);
 
     // Split into kept vs dropped
-    const kept    = ranked.slice(0, effectiveCapacity);
+    const kept = ranked.slice(0, effectiveCapacity);
     const dropped = ranked.slice(effectiveCapacity);
 
     // Redistribute kept milestones across remaining weeks
     const startDate = new Date(goal.start_date);
-    const newPlan = this.redistributeToWeeks(kept, today, daysRemaining, startDate);
+    const newPlan = this.redistributeToWeeks(
+      kept,
+      today,
+      daysRemaining,
+      startDate,
+    );
 
     // Build changes diff (preserved/compressed populated below after movedMs calc)
     const changes: ReshuffleChanges = {
@@ -137,7 +147,9 @@ export class ReshufflingService {
 
     // Simplify: preserved = all kept, compressed = those that changed weeks
     const movedMs = kept.filter((m) => {
-      const newWeekMs = newPlan.flatMap((w) => w.milestones).find((nm) => nm.id === m.id);
+      const newWeekMs = newPlan
+        .flatMap((w) => w.milestones)
+        .find((nm) => nm.id === m.id);
       return newWeekMs && newWeekMs.week_number !== m.week_number;
     });
     changes.compressed = movedMs.map((m) => toMilestoneSummary(m));
@@ -146,16 +158,25 @@ export class ReshufflingService {
       .map((m) => toMilestoneSummary(m));
 
     // LLM explanation for tradeoffs
-    const llmExplanation = dropped.length > 0
-      ? `Dropped ${dropped.length} lower-priority milestone(s) to keep the goal viable within ${daysRemaining} days. ` +
-        `Prioritized: ${kept.slice(0, 3).map((m) => `"${m.title}"`).join(', ')}.`
-      : `Redistributed all ${kept.length} milestones across the remaining ${remainingWeeks} week(s).`;
+    const llmExplanation =
+      dropped.length > 0
+        ? `Dropped ${dropped.length} lower-priority milestone(s) to keep the goal viable within ${daysRemaining} days. ` +
+          `Prioritized: ${kept
+            .slice(0, 3)
+            .map((m) => `"${m.title}"`)
+            .join(', ')}.`
+        : `Redistributed all ${kept.length} milestones across the remaining ${remainingWeeks} week(s).`;
 
     const tradeoffs = {
-      preserved_outcomes: changes.preserved.slice(0, 3).map((m) => `"${m.title}" (week ${m.week_number ?? '?'})`),
-      sacrificed: dropped.slice(0, 3).map((m) => `"${m.title}" — dropped to preserve deadline`),
+      preserved_outcomes: changes.preserved
+        .slice(0, 3)
+        .map((m) => `"${m.title}" (week ${m.week_number ?? '?'})`),
+      sacrificed: dropped
+        .slice(0, 3)
+        .map((m) => `"${m.title}" — dropped to preserve deadline`),
       llm_explanation: stagnationAnalysis.output_first_mode
-        ? `Output-First Mode activated: only ${effectiveCapacity} milestone(s) can realistically be completed. ` + llmExplanation
+        ? `Output-First Mode activated: only ${effectiveCapacity} milestone(s) can realistically be completed. ` +
+          llmExplanation
         : llmExplanation,
     };
 
@@ -221,7 +242,10 @@ export class ReshufflingService {
   async confirmReshuffle(
     goalId: string,
     userId: string,
-  ): Promise<{ goal: Record<string, unknown>; weekly_schedule: ScheduledBlockProposal[] }> {
+  ): Promise<{
+    goal: Record<string, unknown>;
+    weekly_schedule: ScheduledBlockProposal[];
+  }> {
     // Load the proposed reshuffle
     const { data: goalData } = await this.supabase.admin
       .from('user_goals')
@@ -239,7 +263,9 @@ export class ReshufflingService {
     } | null;
 
     if (!goal?.proposed_reshuffle_json?.history_id) {
-      throw new BadRequestException('No pending reshuffle proposal for this goal');
+      throw new BadRequestException(
+        'No pending reshuffle proposal for this goal',
+      );
     }
 
     const historyId = goal.proposed_reshuffle_json.history_id;
@@ -252,7 +278,11 @@ export class ReshufflingService {
 
     const hist = histData as {
       new_plan: WeeklyPlanSnapshot[];
-      changes: { dropped: MilestoneSummary[]; compressed: MilestoneSummary[]; preserved: MilestoneSummary[] };
+      changes: {
+        dropped: MilestoneSummary[];
+        compressed: MilestoneSummary[];
+        preserved: MilestoneSummary[];
+      };
     } | null;
 
     if (!hist) throw new NotFoundException('Reshuffle history not found');
@@ -285,9 +315,8 @@ export class ReshufflingService {
 
     // Upsert weekly_outcomes
     for (const week of hist.new_plan) {
-      await this.supabase.admin
-        .from('weekly_outcomes')
-        .upsert({
+      await this.supabase.admin.from('weekly_outcomes').upsert(
+        {
           goal_id: goalId,
           user_id: userId,
           week_number: week.week_number,
@@ -296,7 +325,9 @@ export class ReshufflingService {
           status: 'pending',
           milestones_total: week.milestones.length,
           milestones_completed: 0,
-        }, { onConflict: 'goal_id,week_number' });
+        },
+        { onConflict: 'goal_id,week_number' },
+      );
     }
 
     // Delete existing scheduled_blocks for weeks affected by the reshuffle (they'll be re-planned)
@@ -350,8 +381,11 @@ export class ReshufflingService {
       .eq('user_id', userId)
       .single();
 
-    const proposed = (goalData as { proposed_reshuffle_json: { history_id?: string } | null } | null)
-      ?.proposed_reshuffle_json;
+    const proposed = (
+      goalData as {
+        proposed_reshuffle_json: { history_id?: string } | null;
+      } | null
+    )?.proposed_reshuffle_json;
 
     if (proposed?.history_id) {
       await this.supabase.admin
@@ -368,7 +402,10 @@ export class ReshufflingService {
   }
 
   /** Get the current pending diff (for side-by-side UI display). */
-  async getDiff(goalId: string, userId: string): Promise<ReshuffleProposal | null> {
+  async getDiff(
+    goalId: string,
+    userId: string,
+  ): Promise<ReshuffleProposal | null> {
     const { data: goalData } = await this.supabase.admin
       .from('user_goals')
       .select('proposed_reshuffle_json')
@@ -376,8 +413,11 @@ export class ReshufflingService {
       .eq('user_id', userId)
       .single();
 
-    const proposed = (goalData as { proposed_reshuffle_json: { history_id?: string } | null } | null)
-      ?.proposed_reshuffle_json;
+    const proposed = (
+      goalData as {
+        proposed_reshuffle_json: { history_id?: string } | null;
+      } | null
+    )?.proposed_reshuffle_json;
 
     if (!proposed?.history_id) return null;
 
@@ -396,7 +436,11 @@ export class ReshufflingService {
    * Plan the current week: take this week's milestones, fetch free slots,
    * call DAILY_SCHEDULE LLM, save scheduled_blocks, return schedule.
    */
-  async planWeek(goalId: string, userId: string, overrideWeekStart?: string): Promise<ScheduledBlockProposal[]> {
+  async planWeek(
+    goalId: string,
+    userId: string,
+    overrideWeekStart?: string,
+  ): Promise<ScheduledBlockProposal[]> {
     // Determine current week bounds
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -414,10 +458,15 @@ export class ReshufflingService {
     weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
 
     const weekStartStr = weekStart.toISOString().slice(0, 10);
-    const weekEndStr   = weekEnd.toISOString().slice(0, 10);
+    const weekEndStr = weekEnd.toISOString().slice(0, 10);
 
     // ── 1. Get this week's milestones ────────────────────────────────────
-    const thisWeekMs = await this.loadCurrentWeekMilestones(goalId, userId, weekStartStr, weekEndStr);
+    const thisWeekMs = await this.loadCurrentWeekMilestones(
+      goalId,
+      userId,
+      weekStartStr,
+      weekEndStr,
+    );
 
     if (thisWeekMs.length === 0) {
       this.logger.debug(`planWeek: no milestones for week ${weekStartStr}`);
@@ -425,7 +474,11 @@ export class ReshufflingService {
     }
 
     // ── 2. Get free slots from calendar ──────────────────────────────────
-    const freeSlots = await this.calendar.getWeekFreeSlots(userId, weekStartStr, weekEndStr);
+    const freeSlots = await this.calendar.getWeekFreeSlots(
+      userId,
+      weekStartStr,
+      weekEndStr,
+    );
 
     // ── 3. Get soft preferences ───────────────────────────────────────────
     const soft = await this.constraints.collectSoft(userId);
@@ -452,7 +505,10 @@ export class ReshufflingService {
         maxTokens: 2048,
       });
 
-      const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const jsonStr = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       const parsed = JSON.parse(jsonStr) as ScheduledBlockProposal[];
       scheduleProposals = Array.isArray(parsed) ? parsed : [];
     } catch (err) {
@@ -474,15 +530,15 @@ export class ReshufflingService {
       const inserts = scheduleProposals
         .filter((p) => p.milestone_id && p.date && p.start_time && p.end_time)
         .map((p) => ({
-          milestone_id:    p.milestone_id,
-          goal_id:         goalId,
-          user_id:         userId,
-          title:           p.milestone_title ?? `Work on milestone`,
-          scheduled_date:  p.date,
-          start_time:      p.start_time,
-          end_time:        p.end_time,
+          milestone_id: p.milestone_id,
+          goal_id: goalId,
+          user_id: userId,
+          title: p.milestone_title ?? `Work on milestone`,
+          scheduled_date: p.date,
+          start_time: p.start_time,
+          end_time: p.end_time,
           duration_minutes: p.duration_minutes,
-          energy_level:    p.energy_level ?? 'medium',
+          energy_level: p.energy_level ?? 'medium',
         }));
 
       const { error } = await this.supabase.admin
@@ -508,7 +564,9 @@ export class ReshufflingService {
 
     const { data } = await this.supabase.admin
       .from('milestones')
-      .select('id, title, description, effort_score, estimated_duration_minutes, energy_level_required, week_number, week_start_date, week_end_date, status')
+      .select(
+        'id, title, description, effort_score, estimated_duration_minutes, energy_level_required, week_number, week_start_date, week_end_date, status',
+      )
       .eq('user_id', userId)
       .in('phase_id', phaseIds)
       .in('status', ['pending', 'active'])
@@ -529,7 +587,10 @@ export class ReshufflingService {
   }
 
   private async loadCurrentWeekMilestones(
-    goalId: string, userId: string, weekStart: string, weekEnd: string,
+    goalId: string,
+    userId: string,
+    weekStart: string,
+    weekEnd: string,
   ) {
     const phaseIds = await this.supabase.admin
       .from('goal_phases')
@@ -539,7 +600,9 @@ export class ReshufflingService {
 
     const { data } = await this.supabase.admin
       .from('milestones')
-      .select('id, title, description, effort_score, estimated_duration_minutes, energy_level_required')
+      .select(
+        'id, title, description, effort_score, estimated_duration_minutes, energy_level_required',
+      )
       .eq('user_id', userId)
       .in('phase_id', phaseIds)
       .in('status', ['pending', 'active'])
@@ -557,7 +620,9 @@ export class ReshufflingService {
     }>;
   }
 
-  private buildPlanSnapshot(milestones: Awaited<ReturnType<typeof this.loadPendingMilestones>>): WeeklyPlanSnapshot[] {
+  private buildPlanSnapshot(
+    milestones: Awaited<ReturnType<typeof this.loadPendingMilestones>>,
+  ): WeeklyPlanSnapshot[] {
     const weekMap = new Map<number, WeeklyPlanSnapshot>();
     for (const m of milestones) {
       const wn = m.week_number ?? 0;
@@ -565,13 +630,15 @@ export class ReshufflingService {
         weekMap.set(wn, {
           week_number: wn,
           week_start: m.week_start_date ?? '',
-          week_end:   m.week_end_date ?? '',
+          week_end: m.week_end_date ?? '',
           milestones: [],
         });
       }
       weekMap.get(wn)!.milestones.push(toMilestoneSummary(m));
     }
-    return Array.from(weekMap.values()).sort((a, b) => a.week_number - b.week_number);
+    return Array.from(weekMap.values()).sort(
+      (a, b) => a.week_number - b.week_number,
+    );
   }
 
   private async rankByPriority(params: {
@@ -581,7 +648,13 @@ export class ReshufflingService {
     targetDate: string;
     daysRemaining: number;
     reason: string;
-    milestones: Array<{ id: string; title: string; description: string | null; effort_score: number; estimated_duration_minutes: number }>;
+    milestones: Array<{
+      id: string;
+      title: string;
+      description: string | null;
+      effort_score: number;
+      estimated_duration_minutes: number;
+    }>;
   }): Promise<string[]> {
     try {
       const raw = await this.llm.complete({
@@ -591,11 +664,16 @@ export class ReshufflingService {
         maxTokens: 512,
       });
 
-      const jsonStr = raw.replace(/```json?\n?/g, '').replace(/```/g, '').trim();
+      const jsonStr = raw
+        .replace(/```json?\n?/g, '')
+        .replace(/```/g, '')
+        .trim();
       const parsed = JSON.parse(jsonStr) as string[];
       if (Array.isArray(parsed)) return parsed;
     } catch (err) {
-      this.logger.warn(`MILESTONE_PRIORITY_RANK failed, using effort-score fallback: ${String(err)}`);
+      this.logger.warn(
+        `MILESTONE_PRIORITY_RANK failed, using effort-score fallback: ${String(err)}`,
+      );
     }
 
     // Fallback: sort by effort_score ascending (cheapest wins in a crunch)
@@ -604,7 +682,10 @@ export class ReshufflingService {
       .map((m) => m.id);
   }
 
-  private applyRanking<T extends { id: string }>(milestones: T[], rankedIds: string[]): T[] {
+  private applyRanking<T extends { id: string }>(
+    milestones: T[],
+    rankedIds: string[],
+  ): T[] {
     const rankMap = new Map(rankedIds.map((id, i) => [id, i]));
     return [...milestones].sort((a, b) => {
       const ra = rankMap.get(a.id) ?? milestones.length;
@@ -614,7 +695,17 @@ export class ReshufflingService {
   }
 
   private redistributeToWeeks(
-    milestones: Array<{ id: string; title: string; effort_score: number; estimated_duration_minutes: number; energy_level_required: string | null; description: string | null; week_number: number | null; week_start_date: string | null; week_end_date: string | null }>,
+    milestones: Array<{
+      id: string;
+      title: string;
+      effort_score: number;
+      estimated_duration_minutes: number;
+      energy_level_required: string | null;
+      description: string | null;
+      week_number: number | null;
+      week_start_date: string | null;
+      week_end_date: string | null;
+    }>,
     today: Date,
     daysRemaining: number,
     _goalStartDate: Date,
@@ -625,7 +716,9 @@ export class ReshufflingService {
     // Snap to Sunday (matches savePlan week boundaries)
     const currentWeekStart = new Date(today);
     currentWeekStart.setUTCHours(0, 0, 0, 0);
-    currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() - currentWeekStart.getUTCDay());
+    currentWeekStart.setUTCDate(
+      currentWeekStart.getUTCDate() - currentWeekStart.getUTCDay(),
+    );
 
     for (let w = 0; w < remainingWeeks; w++) {
       const ws = new Date(currentWeekStart);
@@ -635,7 +728,7 @@ export class ReshufflingService {
       weeks.push({
         week_number: w + 1,
         week_start: ws.toISOString().slice(0, 10),
-        week_end:   we.toISOString().slice(0, 10),
+        week_end: we.toISOString().slice(0, 10),
         milestones: [],
       });
     }
@@ -643,7 +736,7 @@ export class ReshufflingService {
     // Distribute milestones round-robin across weeks
     milestones.forEach((m, idx) => {
       const weekIdx = idx % remainingWeeks;
-      weeks[weekIdx]!.milestones.push(toMilestoneSummary(m));
+      weeks[weekIdx].milestones.push(toMilestoneSummary(m));
     });
 
     return weeks.filter((w) => w.milestones.length > 0);
@@ -653,7 +746,7 @@ export class ReshufflingService {
     const dates: string[] = [];
     for (const week of plan) {
       const start = new Date(week.week_start);
-      const end   = new Date(week.week_end);
+      const end = new Date(week.week_end);
       for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
         dates.push(d.toISOString().slice(0, 10));
       }
@@ -665,7 +758,10 @@ export class ReshufflingService {
    * Mark a scheduled_block as completed and record the completion hour
    * to improve future energy pattern learning.
    */
-  async completeBlock(blockId: string, userId: string): Promise<Record<string, unknown>> {
+  async completeBlock(
+    blockId: string,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
     const completedAt = new Date().toISOString();
 
     const { data: block, error } = await this.supabase.admin
@@ -673,11 +769,15 @@ export class ReshufflingService {
       .update({ is_completed: true, completed_at: completedAt })
       .eq('id', blockId)
       .eq('user_id', userId)
-      .select('id, milestone_id, goal_id, scheduled_date, start_time, end_time, duration_minutes, energy_level, is_completed, completed_at')
+      .select(
+        'id, milestone_id, goal_id, scheduled_date, start_time, end_time, duration_minutes, energy_level, is_completed, completed_at',
+      )
       .single();
 
     if (error || !block) {
-      throw new NotFoundException('Scheduled block not found or not authorised');
+      throw new NotFoundException(
+        'Scheduled block not found or not authorised',
+      );
     }
 
     // ── Energy pattern learning ───────────────────────────────────────────
@@ -693,15 +793,18 @@ export class ReshufflingService {
         .eq('user_id', userId)
         .maybeSingle();
 
-      const existing = ((profile as { energy_completion_hours?: Record<string, number> } | null)
-        ?.energy_completion_hours) ?? {};
+      const existing =
+        (profile as { energy_completion_hours?: Record<string, number> } | null)
+          ?.energy_completion_hours ?? {};
       existing[hour] = (existing[hour] ?? 0) + 1;
 
       await this.supabase.admin
         .from('user_profiles')
         .upsert({ user_id: userId, energy_completion_hours: existing });
     } catch (e) {
-      this.logger.warn(`Energy learning update failed (non-critical): ${String(e)}`);
+      this.logger.warn(
+        `Energy learning update failed (non-critical): ${String(e)}`,
+      );
     }
 
     return block as Record<string, unknown>;
@@ -709,8 +812,18 @@ export class ReshufflingService {
 
   /** Simple heuristic schedule when LLM fails: spread milestones across available slots. */
   private heuristicSchedule(
-    milestones: Array<{ id: string; title: string; estimated_duration_minutes: number; energy_level_required: string | null }>,
-    freeSlots: Array<{ date: string; start_time: string; end_time: string; duration_minutes: number }>,
+    milestones: Array<{
+      id: string;
+      title: string;
+      estimated_duration_minutes: number;
+      energy_level_required: string | null;
+    }>,
+    freeSlots: Array<{
+      date: string;
+      start_time: string;
+      end_time: string;
+      duration_minutes: number;
+    }>,
   ): ScheduledBlockProposal[] {
     const result: ScheduledBlockProposal[] = [];
     let slotIdx = 0;
@@ -718,7 +831,7 @@ export class ReshufflingService {
     for (const m of milestones) {
       const needed = Math.min(m.estimated_duration_minutes, 90);
       while (slotIdx < freeSlots.length) {
-        const slot = freeSlots[slotIdx]!;
+        const slot = freeSlots[slotIdx];
         if (slot.duration_minutes >= needed) {
           const [h, mi] = slot.start_time.split(':').map(Number);
           const endMin = (h ?? 0) * 60 + (mi ?? 0) + needed;
@@ -729,7 +842,7 @@ export class ReshufflingService {
             milestone_title: m.title,
             date: slot.date,
             start_time: slot.start_time,
-            end_time: `${String(endH).padStart(2,'0')}:${String(endMi).padStart(2,'0')}`,
+            end_time: `${String(endH).padStart(2, '0')}:${String(endMi).padStart(2, '0')}`,
             duration_minutes: needed,
             energy_level: m.energy_level_required ?? 'medium',
             reason: 'Heuristic fallback — first available slot',

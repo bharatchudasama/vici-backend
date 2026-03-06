@@ -24,7 +24,9 @@ import type { NotificationRow } from '../community/interfaces/notification.inter
   cors: { origin: '*' },
   transports: ['websocket'],
 })
-export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class MessagingGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer()
   server!: Server;
 
@@ -46,7 +48,10 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     }
 
     // Validate JWT via Supabase
-    const { data: { user }, error } = await this.supabase.admin.auth.getUser(token);
+    const {
+      data: { user },
+      error,
+    } = await this.supabase.admin.auth.getUser(token);
     if (error || !user) {
       socket.disconnect();
       return;
@@ -63,7 +68,9 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
       .eq('status', 'active');
 
     if (channelIds && channelIds.length > 0) {
-      const cohortIdList = (channelIds as Array<{ cohort_id: string }>).map((r) => r.cohort_id);
+      const cohortIdList = (channelIds as Array<{ cohort_id: string }>).map(
+        (r) => r.cohort_id,
+      );
       const { data: channels } = await this.supabase.admin
         .from('cohort_channels')
         .select('channel_id')
@@ -93,7 +100,9 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
   handleDisconnect(socket: Socket): void {
     const userId = socket.data['userId'] as string | undefined;
-    this.logger.log(`Socket disconnected: ${socket.id} userId=${userId ?? 'unknown'}`);
+    this.logger.log(
+      `Socket disconnected: ${socket.id} userId=${userId ?? 'unknown'}`,
+    );
   }
 
   @SubscribeMessage('channel:send')
@@ -104,7 +113,10 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const userId = socket.data['userId'] as string | undefined;
     if (!userId) return;
 
-    const message = await this.messagingService.persistChannelMessage(userId, payload);
+    const message = await this.messagingService.persistChannelMessage(
+      userId,
+      payload,
+    );
     if (!message) return;
 
     const displayName = await this.messagingService.getUserDisplayName(userId);
@@ -132,7 +144,12 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
     // Fire @vici handler if needed
     if (message.is_vici_request) {
-      void this.handleViciMentionAsync(userId, message, payload.channel_id, undefined);
+      void this.handleViciMentionAsync(
+        userId,
+        message,
+        payload.channel_id,
+        undefined,
+      );
     }
   }
 
@@ -144,7 +161,10 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     const userId = socket.data['userId'] as string | undefined;
     if (!userId) return;
 
-    const message = await this.messagingService.persistCircleMessage(userId, payload);
+    const message = await this.messagingService.persistCircleMessage(
+      userId,
+      payload,
+    );
     if (!message) return;
 
     const displayName = await this.messagingService.getUserDisplayName(userId);
@@ -163,7 +183,12 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
     this.server.to(`circle:${payload.circle_id}`).emit('circle:message', wsMsg);
 
     if (message.is_vici_request) {
-      void this.handleViciMentionAsync(userId, message, undefined, payload.circle_id);
+      void this.handleViciMentionAsync(
+        userId,
+        message,
+        undefined,
+        payload.circle_id,
+      );
     }
   }
 
@@ -269,7 +294,12 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
   }
 
   /** Broadcast a VICI streaming response token */
-  broadcastViciToken(room: string, messageId: string, content: string, isComplete: boolean): void {
+  broadcastViciToken(
+    room: string,
+    messageId: string,
+    content: string,
+    isComplete: boolean,
+  ): void {
     this.server.to(room).emit('vici:response', {
       message_id: messageId,
       content,
@@ -279,13 +309,21 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
 
   private async handleViciMentionAsync(
     userId: string,
-    message: { message_id: string; content: string; vici_query?: string | null },
+    message: {
+      message_id: string;
+      content: string;
+      vici_query?: string | null;
+    },
     channelId: string | undefined,
     circleId: string | undefined,
   ): Promise<void> {
     if (!this._viciChatService) return;
 
-    const room = channelId ? `ch:${channelId}` : circleId ? `circle:${circleId}` : null;
+    const room = channelId
+      ? `ch:${channelId}`
+      : circleId
+        ? `circle:${circleId}`
+        : null;
     if (!room) return;
 
     try {
@@ -293,7 +331,8 @@ export class MessagingGateway implements OnGatewayConnection, OnGatewayDisconnec
         userId,
         message.content,
         { channelId, circleId, messageId: message.message_id },
-        (event: string, payload: unknown) => this.server.to(room).emit(event, payload),
+        (event: string, payload: unknown) =>
+          this.server.to(room).emit(event, payload),
       );
     } catch (err) {
       this.logger.error(`VICI mention handling failed: ${String(err)}`);

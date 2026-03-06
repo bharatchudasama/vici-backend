@@ -31,3 +31,9 @@ Thumbs.db
 # Supabase local state
 supabase/.branches/
 supabase/.temp/
+
+# Terraform — state contains sensitive infra details, providers are large binaries
+terraform/**/.terraform/
+terraform/**/.terraform.lock.hcl
+terraform/**/terraform.tfstate
+terraform/**/terraform.tfstate.backup

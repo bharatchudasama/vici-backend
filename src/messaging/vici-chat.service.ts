@@ -32,7 +32,8 @@ export class ViciChatService {
     if (!viciQuery) {
       broadcastFn('vici:response', {
         message_id: randomUUID(),
-        content: 'Hi! What can I help you with? Try asking me something specific about your goal.',
+        content:
+          'Hi! What can I help you with? Try asking me something specific about your goal.',
         is_complete: true,
       });
       return;
@@ -55,14 +56,24 @@ export class ViciChatService {
       // Gather user context
       const [profile, memoryContext, convContext] = await Promise.allSettled([
         this.buildUserProfile(userId),
-        this.memory.retrieveForContext(userId, { query: viciQuery }).catch(() => [] as string[]),
-        this.buildConversationContext(userId, context.channelId, context.circleId),
+        this.memory
+          .retrieveForContext(userId, { query: viciQuery })
+          .catch(() => [] as string[]),
+        this.buildConversationContext(
+          userId,
+          context.channelId,
+          context.circleId,
+        ),
       ]);
 
       const profileData = profile.status === 'fulfilled' ? profile.value : null;
-      const memoryFacts = memoryContext.status === 'fulfilled' ? memoryContext.value : [];
-      const convText = convContext.status === 'fulfilled' ? convContext.value : '';
-      const memoryText = Array.isArray(memoryFacts) ? memoryFacts.join('\n') : String(memoryFacts);
+      const memoryFacts =
+        memoryContext.status === 'fulfilled' ? memoryContext.value : [];
+      const convText =
+        convContext.status === 'fulfilled' ? convContext.value : '';
+      const memoryText = Array.isArray(memoryFacts)
+        ? memoryFacts.join('\n')
+        : String(memoryFacts);
 
       const prompt = buildChatAssistPrompt({
         displayName: profileData?.displayName ?? 'User',
@@ -101,12 +112,14 @@ export class ViciChatService {
 
       // Persist VICI response
       await this.persistViciResponse(context, viciMsgId, fullResponse, userId);
-
     } catch (err) {
-      this.logger.error(`ViciChatService.handleViciMention failed: ${String(err)}`);
+      this.logger.error(
+        `ViciChatService.handleViciMention failed: ${String(err)}`,
+      );
       broadcastFn('vici:response', {
         message_id: randomUUID(),
-        content: 'I ran into an issue processing your question. Please try again.',
+        content:
+          'I ran into an issue processing your question. Please try again.',
         is_complete: true,
       });
     }
@@ -135,10 +148,13 @@ export class ViciChatService {
         .maybeSingle(),
     ]);
 
-    const profile = profileRes.status === 'fulfilled' ? profileRes.value.data : null;
+    const profile =
+      profileRes.status === 'fulfilled' ? profileRes.value.data : null;
     const goal = goalRes.status === 'fulfilled' ? goalRes.value.data : null;
 
-    const doc = (profile as { profile_document: Record<string, unknown> } | null)?.profile_document ?? {};
+    const doc =
+      (profile as { profile_document: Record<string, unknown> } | null)
+        ?.profile_document ?? {};
     const goalRow = goal as {
       title: string;
       domain: string;
@@ -146,7 +162,9 @@ export class ViciChatService {
     } | null;
 
     const phases = goalRow?.goal_phases ?? [];
-    const currentPhase = [...phases].sort((a, b) => a.phase_number - b.phase_number)[0];
+    const currentPhase = [...phases].sort(
+      (a, b) => a.phase_number - b.phase_number,
+    )[0];
 
     return {
       displayName: (doc['display_name'] as string) ?? 'User',
@@ -174,7 +192,9 @@ export class ViciChatService {
 
       if (!data || data.length === 0) return '';
 
-      return (data as Array<{ content: string; user_id: string; created_at: string }>)
+      return (
+        data as Array<{ content: string; user_id: string; created_at: string }>
+      )
         .reverse()
         .map((m) => `${m.user_id === userId ? 'You' : 'Member'}: ${m.content}`)
         .join('\n');
