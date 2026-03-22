@@ -530,3 +530,97 @@
 * [ ] **E2EE** — end-to-end encryption for circle messages (stubs in place)
 * [ ] **App Store submission** — full review process for iOS + Android public listing
 * [ ] **AWS ECS migration** — Terraform prepared, zero-downtime cutover when scale demands
+
+---
+
+## **💬 Messaging Channel Integration (Post-v0.0)**
+
+*VICI reaches users where they already live — no app required for core interactions.*
+
+**Architecture (shared across all channels):**
+- Inbound message → `src/webhooks/` → identify user (phone/Slack ID → user_id mapping) → `POST /capture` classify intent → BullMQ agent job → response sent back via same channel
+- File attachments → Supabase Storage → agent reads via `file_read` tool
+- Proactive nudges delivered via channel if connected (deadline warning, slip detection, daily brief)
+- `user_channel_connections` table: user_id, channel (telegram/whatsapp/slack), channel_user_id, connected_at
+
+---
+
+### **Telegram Bot (2-3 days) — build first**
+*Simplest API, no business verification, perfect for early adopters*
+
+* [ ] **Backend**
+  * [ ] `TelegramModule` (`src/telegram/`) — `TelegramService` wraps `node-telegram-bot-api`
+  * [ ] Webhook endpoint: `POST /webhooks/telegram` — receives updates from Telegram
+  * [ ] User identity: `/start` command → link Telegram user_id to VICI account (magic link or JWT flow)
+  * [ ] `user_channel_connections` migration — stores channel identity mappings
+  * [ ] Intent routing: text → `POST /capture` → classify → agent or task or goal
+  * [ ] File handling: document/photo attachment → download → upload to Supabase Storage → pass storage key to agent
+  * [ ] Voice message → Whisper transcription → text → classify → agent
+  * [ ] Response formatting: markdown (Telegram supports it natively)
+  * [ ] Agent completion → send result back to Telegram (text + file if artifact)
+
+* [ ] **Proactive delivery via Telegram**
+  * [ ] Daily brief → send to Telegram at 07:00 if user has Telegram connected
+  * [ ] Agent approval required → Telegram message with Approve/Reject inline buttons
+  * [ ] Milestone slip detected → Telegram nudge at behavioral-optimal hour
+  * [ ] Task auto-verified → "Your 5K run was logged by Strava ✓"
+
+* [ ] **Commands**
+  * [ ] `/brief` — request today's daily brief
+  * [ ] `/goals` — list active goals with progress
+  * [ ] `/tasks` — list today's tasks
+  * [ ] `/run [task]` — trigger agent run directly
+  * [ ] `/done` — mark current focus task complete
+  * [ ] `/snooze` — push today's tasks to tomorrow
+
+* [ ] **Flutter integration**
+  * [ ] Settings screen: "Connect Telegram" → deep link to `t.me/VICIBot?start=<jwt_token>`
+  * [ ] Shows connection status + last message timestamp
+
+---
+
+### **WhatsApp Business (3-5 days + Meta verification)**
+*Largest reach — start Meta Business verification immediately, it takes days*
+
+* [ ] **Prerequisites (start now)**
+  * [ ] Meta Business account verified
+  * [ ] WhatsApp Business API access approved (via Meta or Twilio)
+  * [ ] Phone number registered as WhatsApp Business number
+
+* [ ] **Backend**
+  * [ ] `WhatsAppModule` (`src/whatsapp/`) — wraps Twilio WhatsApp API or Meta Cloud API
+  * [ ] Webhook: `POST /webhooks/whatsapp` — receives messages
+  * [ ] User identity: opt-in flow ("Send VICI your VICI account email to connect")
+  * [ ] Same intent routing as Telegram (reuse capture service)
+  * [ ] Voice note → Whisper → text → agent (huge UX unlock — "tell VICI" while running)
+  * [ ] Image → vision tool → task creation (e.g. photo of whiteboard → goal)
+  * [ ] Message templates for proactive outbound (required by Meta for non-reply messages)
+
+* [ ] **Message templates to pre-approve with Meta**
+  * [ ] Daily brief template
+  * [ ] Deadline warning template
+  * [ ] Agent approval request template
+  * [ ] Integration verification template ("Your run was logged!")
+
+---
+
+### **Slack App (2-3 days + Slack review)**
+*Teams and cohorts — best for the professional/startup user segment*
+
+* [ ] **Backend**
+  * [ ] `SlackModule` (`src/slack/`) — `@slack/bolt` package
+  * [ ] OAuth app install flow → store workspace token
+  * [ ] Slash commands: `/vici [task]` → triggers agent run
+  * [ ] Event subscriptions: messages in DM → intent classify → agent
+  * [ ] File uploads → Supabase Storage → agent
+  * [ ] Daily brief → posted to user's DM every morning
+  * [ ] Cohort channels → optional Slack channel sync (team sees goal updates)
+
+* [ ] **Slash commands**
+  * [ ] `/vici run [task]` — agent executes
+  * [ ] `/vici brief` — today's brief
+  * [ ] `/vici goal [description]` — create new goal
+  * [ ] `/vici status` — velocity + progress summary
+
+* [ ] **Flutter integration**
+  * [ ] Settings: "Connect Slack" → OAuth flow → workspace selection
