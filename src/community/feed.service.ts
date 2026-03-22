@@ -121,23 +121,46 @@ export class FeedService {
 
     // ── 6. Fetch author names ─────────────────────────────────────────────────
     const authorIds = [...new Set(topPosts.map((p) => p.user_id))];
-    const { data: profiles } = await this.supabase.admin
-      .from('public_profiles')
-      .select('user_id, profile_document')
-      .in('user_id', authorIds);
+
+    // Fetch public_profiles and users table in parallel — public_profiles may not
+    // have a display_name yet (empty profile_document on fresh accounts), so fall
+    // back to users.name which is set at registration.
+    const [{ data: profiles }, { data: userRows }] = await Promise.all([
+      this.supabase.admin
+        .from('public_profiles')
+        .select('user_id, profile_document')
+        .in('user_id', authorIds),
+      this.supabase.admin
+        .from('users')
+        .select('id, name')
+        .in('id', authorIds),
+    ]);
+
+    const userNameMap = new Map<string, string>(
+      ((userRows ?? []) as Array<{ id: string; name: string }>).map((u) => [
+        u.id,
+        u.name,
+      ]),
+    );
 
     const authorMap = new Map<string, string>();
     for (const p of (profiles ?? []) as Array<{
       user_id: string;
-      profile_document: Record<string, unknown>;
+      profile_document: Record<string, unknown> | null;
     }>) {
-      const doc = p.profile_document;
-      authorMap.set(
-        p.user_id,
-        (doc['display_name'] as string) ??
-          (doc['name'] as string) ??
-          'Anonymous',
-      );
+      const doc = p.profile_document ?? {};
+      const displayName =
+        (doc['display_name'] as string | undefined) ??
+        (doc['name'] as string | undefined) ??
+        userNameMap.get(p.user_id) ??
+        'Anonymous';
+      authorMap.set(p.user_id, displayName);
+    }
+    // Cover any author not in public_profiles at all
+    for (const id of authorIds) {
+      if (!authorMap.has(id)) {
+        authorMap.set(id, userNameMap.get(id) ?? 'Anonymous');
+      }
     }
 
     // ── 7. Enrich with user reactions ─────────────────────────────────────────

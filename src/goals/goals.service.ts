@@ -168,7 +168,7 @@ export class GoalsService {
         subdomain: validation.subdomain ?? null,
         target_date: resolvedTargetDate,
         start_date: todayIso,
-        status: 'active',
+        status: 'draft',
       })
       .select()
       .single();
@@ -289,6 +289,7 @@ export class GoalsService {
         taskType: LlmTaskType.GOAL_BREAKDOWN,
         systemPrompt: GOAL_BREAKDOWN_SYSTEM,
         userMessage,
+        maxTokens: 16384,
       })) {
         fullText += token;
         yield { type: 'token', text: token };
@@ -316,7 +317,7 @@ export class GoalsService {
       );
       planSaved = true;
 
-      yield { type: 'done', goalId: goal.id, phases: savedPhases };
+      yield { type: 'plan_ready', goalId: goal.id, phases: savedPhases };
 
       const phasesSummary = savedPhases
         .map(
@@ -406,6 +407,7 @@ export class GoalsService {
         taskType: LlmTaskType.GOAL_BREAKDOWN,
         systemPrompt: GOAL_BREAKDOWN_SYSTEM,
         userMessage,
+        maxTokens: 16384,
       })) {
         tokens.push(token);
       }
@@ -467,7 +469,23 @@ export class GoalsService {
       yield { type: 'token', text: token };
     }
 
-    yield { type: 'done', goalId, phases: savedPhases };
+    yield { type: 'plan_ready', goalId, phases: savedPhases };
+  }
+
+  // ── Confirm draft goal (activate) ─────────────────────────────────────────
+
+  async confirmGoal(userId: string, goalId: string): Promise<{ id: string; status: string }> {
+    const goal = await this.findOne(userId, goalId);
+    if (goal.status !== 'draft') {
+      return { id: goal.id, status: goal.status };
+    }
+    const { error } = await this.supabase.admin
+      .from('user_goals')
+      .update({ status: 'active' })
+      .eq('id', goalId)
+      .eq('user_id', userId);
+    if (error) throw new Error(`Failed to confirm goal: ${error.message}`);
+    return { id: goalId, status: 'active' };
   }
 
   // ── Read ─────────────────────────────────────────────────────────────────
@@ -488,7 +506,8 @@ export class GoalsService {
           id, phase_number, title, description, estimated_duration_days, status,
           milestones (
             id, title, description, effort_score, estimated_duration_minutes,
-            energy_level_required, week_number, week_start_date, week_end_date,
+            energy_level_required, executor, produces, requires,
+            week_number, week_start_date, week_end_date,
             status, completed
           )
         )
@@ -612,6 +631,125 @@ export class GoalsService {
     }
 
     return { ...goal, phases: phases ?? [] };
+  }
+
+  // ── Goal tracking stats ──────────────────────────────────────────────────
+
+  async getGoalStats(userId: string, goalId: string) {
+    await this.findOne(userId, goalId); // ownership check
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    // Monday of current week
+    const d = new Date();
+    const day = d.getUTCDay();
+    const diff = day === 0 ? -6 : 1 - day;
+    d.setUTCDate(d.getUTCDate() + diff);
+    const weekStart = d.toISOString().slice(0, 10);
+    const weekEndDate = new Date(d);
+    weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);
+    const weekEnd = weekEndDate.toISOString().slice(0, 10);
+
+    const [
+      { data: weekTasks },
+      { data: milestonesData },
+      { data: recentDone },
+      { data: agentSessions },
+    ] = await Promise.all([
+      // This week's tasks for this goal
+      this.supabase.admin
+        .from('tasks')
+        .select('task_id, title, status, task_type, due_at, week_start')
+        .eq('goal_id', goalId)
+        .eq('user_id', userId)
+        .eq('week_start', weekStart)
+        .order('sequence_number', { ascending: true }),
+
+      // All milestones for completion rate
+      this.supabase.admin
+        .from('milestones')
+        .select('id, completed, status, week_start_date, goal_phases!inner(goal_id)')
+        .eq('goal_phases.goal_id', goalId)
+        .eq('user_id', userId),
+
+      // Last 30 days of completed tasks for streak calculation
+      this.supabase.admin
+        .from('tasks')
+        .select('updated_at, status')
+        .eq('goal_id', goalId)
+        .eq('user_id', userId)
+        .eq('status', 'DONE')
+        .gte('updated_at', new Date(Date.now() - 30 * 86400000).toISOString())
+        .order('updated_at', { ascending: false }),
+
+      // Agent sessions for this goal this week
+      this.supabase.admin
+        .from('agent_sessions')
+        .select('id, status, created_at, metadata')
+        .eq('user_id', userId)
+        .gte('created_at', weekStart)
+        .order('created_at', { ascending: false })
+        .limit(10),
+    ]);
+
+    // Week task stats
+    const tasks = (weekTasks ?? []) as Array<{ task_id: string; title: string; status: string; task_type: string; due_at: string | null }>;
+    const weekTotal = tasks.length;
+    const weekDone = tasks.filter((t) => t.status === 'DONE').length;
+
+    // Milestone completion
+    const allMs = (milestonesData ?? []) as Array<{ id: string; completed: boolean; status: string; week_start_date: string | null }>;
+    const totalMs = allMs.length;
+    const doneMs = allMs.filter((m) => m.completed).length;
+    const currentWeekMs = allMs.filter(
+      (m) => !m.completed && m.week_start_date != null && m.week_start_date <= weekEnd,
+    );
+
+    // Streak: count consecutive days ending today where at least 1 task was completed
+    const doneDates = new Set(
+      (recentDone ?? []).map((t: { updated_at: string }) =>
+        t.updated_at.slice(0, 10),
+      ),
+    );
+    let streak = 0;
+    const cur = new Date(todayIso + 'T00:00:00Z');
+    while (doneDates.has(cur.toISOString().slice(0, 10))) {
+      streak++;
+      cur.setUTCDate(cur.getUTCDate() - 1);
+    }
+
+    // Agent work this week
+    const sessions = (agentSessions ?? []) as Array<{ id: string; status: string; created_at: string; metadata: Record<string, unknown> | null }>;
+    const agentTasksDone = sessions.filter((s) => s.status === 'completed').length;
+
+    return {
+      week_start: weekStart,
+      week_end: weekEnd,
+      // This week
+      week_tasks: tasks,
+      week_tasks_total: weekTotal,
+      week_tasks_done: weekDone,
+      week_completion_pct: weekTotal > 0 ? Math.round((weekDone / weekTotal) * 100) : null,
+      // All-time milestone progress
+      milestones_total: totalMs,
+      milestones_done: doneMs,
+      milestones_pct: totalMs > 0 ? Math.round((doneMs / totalMs) * 100) : 0,
+      // Overdue milestones (week_start_date in the past, not completed)
+      overdue_milestones: allMs.filter(
+        (m) => !m.completed && m.week_start_date != null && m.week_start_date < weekStart,
+      ).length,
+      // This week's target milestones
+      current_week_milestones: currentWeekMs.length,
+      // Streak
+      streak_days: streak,
+      // Agent
+      agent_tasks_this_week: agentTasksDone,
+      agent_sessions: sessions.slice(0, 5).map((s) => ({
+        id: s.id,
+        status: s.status,
+        created_at: s.created_at,
+        title: (s.metadata?.task as string | null) ?? null,
+      })),
+    };
   }
 
   // ── Update ───────────────────────────────────────────────────────────────
@@ -791,7 +929,7 @@ export class GoalsService {
     const endIdx = fullText.indexOf(END);
 
     if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) {
-      this.logger.error('LLM response missing VICI_JSON sentinels');
+      this.logger.error(`LLM response missing VICI_JSON sentinels. Full text (last 500): ${fullText.slice(-500)}`);
       throw new InternalServerErrorException(
         'AI breakdown response was malformed — please try again',
       );
@@ -889,6 +1027,9 @@ export class GoalsService {
           effort_score: Math.min(5, Math.max(1, m.effort_score)),
           estimated_duration_minutes: m.estimated_duration_minutes ?? 60,
           energy_level_required: m.energy_level_required ?? 'medium',
+          executor: (m as { executor?: string }).executor ?? 'user',
+          produces: (m as { produces?: string }).produces ?? null,
+          requires: (m as { requires?: string }).requires ?? null,
           week_number: weekNum,
           week_start_date: weekStart.toISOString().slice(0, 10),
           week_end_date: weekEnd.toISOString().slice(0, 10),

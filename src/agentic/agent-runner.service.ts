@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmRouterService } from '../llm/llm-router.service.js';
+import { LlmTaskType } from '../llm/llm-task-type.enum.js';
 import type { AgenticMessage } from '../llm/interfaces/llm-request.interface.js';
 import { ToolRegistryService } from './tool-registry.service.js';
 import { AgentStateService } from './agent-state.service.js';
@@ -9,7 +10,10 @@ import { PlaybookService } from './playbook.service.js';
 import { CriticService } from './critic.service.js';
 import { AuditTrailService } from './audit-trail.service.js';
 import { buildAgenticSystemPrompt } from '../llm/prompts/agentic-system.prompt.js';
+import type { BehavioralProfileForPrompt } from '../llm/prompts/agentic-system.prompt.js';
 import { MemoryService } from '../memory/memory.service.js';
+import { BehavioralSignalService } from '../behavioral/behavioral-signal.service.js';
+import { VelocityService } from '../velocity/velocity.service.js';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { toAnthropicTools } from './tools/agent-tool.types.js';
 import type {
@@ -20,11 +24,20 @@ import type {
   PendingApprovalRequest,
   TaskIntent,
   ToolCallHistoryEntry,
+  TaskCategory,
+  ExecutionBrief,
+  TaskGraph,
+  AgenticValue,
 } from './interfaces/agentic.interface.js';
+import { TaskClassifierService } from './task-classifier.service.js';
+import { DomainPlannerService } from './domain-planner.service.js';
+import { buildExecutorSystemPrompt } from '../llm/prompts/executor-system.prompt.js';
 
 const MAX_TURNS = 25;
+const TURN_BUDGET_WARNING_AT = 18;
+const RUN_TOKEN_CAP = 120_000; // restored from old version — hard ceiling on tokens per session
 const CONTEXT_HARD_LIMIT = 180_000; // chars — fail if exceeded
-const CONTEXT_SUMMARIZE_AT = 130_000; // chars — summarize early turns
+const CONTEXT_SUMMARIZE_AT = 25_000;  // chars — summarize early turns (was 130k — never triggered)
 
 export interface AgentRunOptions {
   task: string;
@@ -73,6 +86,10 @@ export class AgentRunnerService {
     private readonly audit: AuditTrailService,
     private readonly memory: MemoryService,
     private readonly supabase: SupabaseService,
+    private readonly behavioralSignal: BehavioralSignalService,
+    private readonly velocityService: VelocityService,
+    private readonly taskClassifier: TaskClassifierService,
+    private readonly domainPlanner: DomainPlannerService,
   ) {}
 
   async run(options: AgentRunOptions): Promise<AgentRunResult> {
@@ -100,14 +117,10 @@ export class AgentRunnerService {
       (profileRow as { agent_email_handle?: string } | null)
         ?.agent_email_handle ?? undefined;
 
-    const context: AgentContext = {
-      userId,
-      sessionId,
-      goalId,
-      taskId,
-      permissions,
-      agentEmailHandle,
-    };
+    let userRole: string = 'general';
+    let profileRole: string = 'general';
+    // Extract enabled integrations EARLY so the classifier can use them for agentic value assessment
+    let enabledIntegrations: string[] = permissions.enabled_integrations ?? [];
 
     // Load session
     let session = await this.agentState.findById(sessionId);
@@ -121,10 +134,60 @@ export class AgentRunnerService {
     let turnsUsed = session.turns_used;
     let pendingApproval: PendingApprovalRequest | undefined;
     let suspended = false;
+    let forcedDocumentAttempt = false; // only force create_document once to prevent infinite loop
+    let forcedGotchaSearch = false; // only force gotcha search once
     const toolsUsedThisRun: string[] = [];
 
     // ── Pre-loop: intent parsing + playbook retrieval (fresh sessions only) ──
     let intent: TaskIntent | undefined;
+    let taskCategory: TaskCategory | undefined;
+    let agenticValue: AgenticValue = 'medium';
+    let executionBrief: ExecutionBrief | null = null;
+    let plannedGraph: TaskGraph | undefined;
+    let graphChecklist: string | undefined;
+    // Fetch memory facts once — used both for graph planning and system prompt
+    // Use task-specific memory query to surface the most relevant context
+    let memoryFacts: string[] = [];
+    let displayName: string | undefined;
+    let behavioralProfile: BehavioralProfileForPrompt | undefined;
+    try {
+      // Build a task-aware memory query so recall surfaces the most relevant prior context
+      const memoryQuery = task.length > 20
+        ? `${task.slice(0, 120)} goals preferences habits skills`
+        : 'user goals preferences habits skills previously studied';
+
+      // Stage 1: task classifier runs in parallel with memory/profile fetch (zero latency cost)
+      const [memResult, profileResult, behavioralResult, classifyResult] = await Promise.allSettled([
+        this.memory.retrieveForContext(userId, {
+          query: memoryQuery,
+          limit: 8, // 8 facts cap (was 15) — memory is injected into initial user msg only
+        }),
+        this.supabase.admin
+          .from('user_profiles')
+          .select('display_name, user_role')
+          .eq('user_id', userId)
+          .single(),
+        this.behavioralSignal.loadProfile(userId),
+        this.taskClassifier.classify(task, enabledIntegrations),
+      ]);
+      if (memResult.status === 'fulfilled') memoryFacts = memResult.value;
+      if (profileResult.status === 'fulfilled' && !profileResult.value.error) {
+        const profileData = profileResult.value.data as { display_name?: string; user_role?: string } | null;
+        displayName = profileData?.display_name;
+        profileRole = profileData?.user_role ?? 'general';
+        userRole = profileRole;
+      }
+      if (behavioralResult.status === 'fulfilled' && behavioralResult.value) {
+        behavioralProfile = behavioralResult.value;
+      }
+      if (classifyResult.status === 'fulfilled') {
+        taskCategory = classifyResult.value.category;
+        agenticValue = classifyResult.value.agentic_value;
+      }
+    } catch {
+      // non-fatal
+    }
+
     if (!isResume) {
       try {
         intent = await this.intentParser.parse(task);
@@ -146,18 +209,25 @@ export class AgentRunnerService {
           .getToolInfoList()
           .map((t) => t.name);
 
-        const graph = await this.graphPlanner.plan(
+        // Build a compact memory context string for the planner
+        const memoryContext = memoryFacts.length > 0
+          ? memoryFacts.slice(0, 10).map((f) => `- ${f}`).join('\n')
+          : undefined;
+
+        plannedGraph = await this.graphPlanner.plan(
           intent,
           toolNames,
           playbooks,
+          memoryContext,
         );
+        graphChecklist = this.graphPlanner.buildGraphChecklist(plannedGraph);
         this.audit.emit({
           sessionId,
           userId,
           eventType: 'graph_planned',
           params: {
-            node_count: graph.nodes.length,
-            goal: graph.goal.slice(0, 100),
+            node_count: plannedGraph.nodes.length,
+            goal: plannedGraph.goal.slice(0, 100),
           },
         });
 
@@ -172,11 +242,64 @@ export class AgentRunnerService {
             },
           });
         }
+
+        // Stage 2: domain planner — generates a focused ExecutionBrief for the executor.
+        // Uses the category from Stage 1 + parsed intent. Runs o4-mini with a category-
+        // specific system prompt so the expensive model has minimal, focused context.
+        if (taskCategory) {
+          executionBrief = await this.domainPlanner.plan({
+            task,
+            category: taskCategory,
+            intent,
+            memoryFacts,
+            availableTools: toolNames,
+            userRole,
+            agenticValue,
+          });
+        }
       } catch (err) {
         this.logger.warn(
           `[AgentRunner] pre-loop planning failed (non-fatal): ${(err as Error).message}`,
         );
       }
+    }
+
+    // ── Low-value short-circuit ──────────────────────────────────────────────
+    // If the task has low agentic value (pure training-knowledge / generic advice),
+    // skip the full agent loop. Create recommended tasks/habits directly and return.
+    // This saves thousands of tokens that would otherwise produce chatbot-like output.
+    // Exception: daily briefs and resumed sessions always run the full loop.
+    if (!isResume && agenticValue === 'low') {
+      this.logger.log(
+        `[session=${sessionId}] agentic_value=low — short-circuiting to recommended tasks`,
+      );
+      const recommendedCount = await this.createRecommendedItems(
+        task, userId, goalId, memoryFacts, userRole,
+      );
+
+      const minimalReport = recommendedCount > 0
+        ? `✅ This task needs your hands-on action — VICI can't do it for you.\n📄 Created ${recommendedCount.toString()} actionable ${recommendedCount === 1 ? 'item' : 'items'} in your Recommendations inbox instead.\n👉 Check Inbox tab to review and add them to your plan.`
+        : '✅ This task requires your direct action (physical, practice, or reflection).\n👉 No tool-based assistance available — go do it!';
+
+      await this.agentState.update(sessionId, {
+        status: 'completed',
+        completion_report: minimalReport,
+        total_tokens_used: totalTokens,
+        turns_used: 0,
+      });
+      this.audit.emit({
+        sessionId, userId,
+        eventType: 'session_end',
+        tokensUsed: totalTokens,
+        params: { turns: 0, artifacts: 0, short_circuit: 'low_agentic_value' },
+      });
+      return {
+        status: 'completed',
+        artifacts: [],
+        totalTokensUsed: totalTokens,
+        turnsUsed: 0,
+        finalText: minimalReport,
+      };
     }
 
     // liveHistory holds the same array reference that assembleToolsForRun will pass to the loop detector.
@@ -186,10 +309,23 @@ export class AgentRunnerService {
     // liveHistory still points to the original array — so all updates must use liveHistory, not session.tool_call_history.
     let liveHistory: ToolCallHistoryEntry[] = [];
 
-    // Non-reversible tool callback: suspend session
+    // enabledIntegrations already extracted from permissions at declaration
+    // Intent-inferred role takes priority for task context if:
+    // - The profile has no meaningful role set (general), OR
+    // - The intent strongly infers a different role (task-level override for context-sensitive execution)
+    if (intent?.user_role) {
+      if (profileRole === 'general' || intent.user_role !== 'general') {
+        userRole = intent.user_role;
+      }
+    }
+
+    // Non-reversible tool callback: suspend session.
+    // Guard: with parallel dispatch, two riskTier-2 tools could fire simultaneously.
+    // Only the first suspension wins — subsequent calls are ignored.
     const onNonReversible = async (
       pending: PendingApprovalRequest,
     ): Promise<void> => {
+      if (suspended) return; // already suspended by a concurrent tool call
       pendingApproval = pending;
       suspended = true;
       session = await this.agentState.update(sessionId, {
@@ -214,13 +350,125 @@ export class AgentRunnerService {
     // NOW assign liveHistory to the same array the loop detector is pushing into.
     liveHistory = session.tool_call_history;
 
+    const context: AgentContext = {
+      userId,
+      sessionId,
+      goalId,
+      taskId,
+      permissions,
+      agentEmailHandle,
+      userRole: userRole as AgentContext['userRole'],
+      enabledIntegrations,
+    };
+
+    // Fetch goal context + domain + velocity snapshot in parallel
+    let goalContextSummary: string | undefined;
+    let goalDomain: string | undefined;
+    let goalVelocityContext: Parameters<typeof buildAgenticSystemPrompt>[0]['goalVelocity'];
+    if (goalId) {
+      try {
+        const [goalResult, velocityResult] = await Promise.allSettled([
+          this.supabase.admin
+            .from('user_goals')
+            .select('title, status, domain, target_date')
+            .eq('id', goalId)
+            .single(),
+          this.velocityService.loadSnapshot(userId, goalId),
+        ]);
+
+        if (goalResult.status === 'fulfilled' && !goalResult.value.error && goalResult.value.data) {
+          const goal = goalResult.value.data as { title: string; status: string; domain: string; target_date?: string };
+          goalDomain = goal.domain;
+          const { data: phases } = await this.supabase.admin
+            .from('goal_phases')
+            .select('phase_number, title, status')
+            .eq('goal_id', goalId)
+            .eq('status', 'in_progress')
+            .limit(1);
+
+          const currentPhase = phases && phases.length > 0
+            ? (phases[0] as { phase_number: number; title: string; status: string })
+            : null;
+
+          goalContextSummary = `Goal: "${goal.title}"` +
+            (goal.target_date ? ` | Target: ${goal.target_date}` : '') +
+            (currentPhase ? ` | Current Phase: ${currentPhase.phase_number}. ${currentPhase.title}` : '');
+        }
+
+        if (velocityResult.status === 'fulfilled' && velocityResult.value) {
+          const v = velocityResult.value;
+          goalVelocityContext = {
+            daysAheadOrBehind: v.daysAheadOrBehind,
+            isOnTrack: v.isOnTrack,
+            deadlineViable: v.deadlineViable,
+            actualMilestonesPerWeek: v.actualMilestonesPerWeek,
+            scheduledMilestonesPerWeek: v.scheduledMilestonesPerWeek,
+            weeksRemaining: v.weeksRemaining,
+            confidencePercent: v.confidencePercent,
+          };
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
+    // Determine if this is an interactive reply to a completed session
+    const isInteractiveReply = session.is_interactive && session.reply_count > 0;
+
+    // Override 'student' role for LEARNING domain goals that involve technical/code execution.
+    // "Student mode" prohibits complete solutions and blocks execute_code — wrong for data science
+    // assignments where running code IS the deliverable, not a learning exercise.
+    if (userRole === 'student' && goalDomain?.toUpperCase() === 'LEARNING') {
+      const taskLower = task.toLowerCase();
+      const technicalKeywords = [
+        'dataset', 'download', 'preprocess', 'clustering', 'algorithm',
+        'model', 'train', 'code', 'implement', 'sklearn', 'pandas', 'numpy',
+        'python', 'regression', 'classification', 'neural', 'feature',
+        'pipeline', 'evaluation', 'assignment', 'homework', 'project', 'lab',
+        'analysis', 'visualization', 'plot', 'chart', 'data', 'csv',
+        'jupyter', 'notebook', 'tensorflow', 'pytorch', 'keras', 'sql',
+        'query', 'database', 'api', 'scrape', 'compute', 'calculate',
+      ];
+      if (technicalKeywords.some((k) => taskLower.includes(k))) {
+        userRole = 'general';
+      }
+    }
+
+    // Build system prompt.
+    // If the domain planner produced a brief, use the focused executor prompt (~800 tokens).
+    // Otherwise fall back to the static domain-aware prompt (~2000 tokens).
+    const systemPrompt = executionBrief
+      ? buildExecutorSystemPrompt(executionBrief, {
+          userName: displayName,
+          userRole,
+          enabledIntegrations,
+          currentGoalContext: goalContextSummary,
+          behavioralProfile,
+          goalVelocity: goalVelocityContext,
+          isInteractiveReply,
+          todayDate: new Date().toISOString().split('T')[0],
+        })
+      : this.buildSystemPromptFromContext(
+          displayName, [], userRole, enabledIntegrations,
+          goalContextSummary, goalDomain,
+          behavioralProfile, goalVelocityContext, isInteractiveReply,
+        );
+
+    // Build task prompt — on fresh sessions, append graph checklist + memory facts inline.
+    // Both appear only in turn-0 and get summarized out on long sessions.
+    const taskPromptText = this.buildTaskPrompt(task, context, goalContextSummary, graphChecklist);
+    const taskPromptWithMemory =
+      !isResume && memoryFacts.length > 0
+        ? `${taskPromptText}\n\n[Memory context — most recent facts about you]\n${memoryFacts.map((f) => `- ${f}`).join('\n')}`
+        : taskPromptText;
+
     // Build messages array (resume from existing or start fresh)
     let messages: AgenticMessage[] = isResume
       ? [...(session.messages as AgenticMessage[])]
       : [
           {
             role: 'user' as const,
-            content: this.buildTaskPrompt(task, context),
+            content: taskPromptWithMemory,
           },
         ];
 
@@ -228,9 +476,6 @@ export class AgentRunnerService {
     if (isResume && session.pending_approval && session.status === 'running') {
       // Called from resume flow: pending_approval was cleared, tool result injected by caller
     }
-
-    // Build system prompt
-    const systemPrompt = await this.buildSystemPrompt(userId, goalId);
 
     this.audit.emit({
       sessionId,
@@ -244,6 +489,42 @@ export class AgentRunnerService {
 
     // ── Main loop (same structure as openclaw's runEmbeddedAttempt) ───────────
     while (turnsUsed < MAX_TURNS && !suspended) {
+      // Cancellation check — poll DB status so the Stop button takes effect
+      if (turnsUsed > 0) {
+        const { data: statusRow } = await this.supabase.admin
+          .from('agent_sessions')
+          .select('status')
+          .eq('id', sessionId)
+          .single();
+        if ((statusRow as { status: string } | null)?.status === 'cancelled') {
+          this.logger.log(`[session=${sessionId}] cancelled by user — stopping loop`);
+          return {
+            status: 'failed',
+            artifacts,
+            totalTokensUsed: totalTokens,
+            turnsUsed,
+            error: 'Session cancelled by user',
+          };
+        }
+      }
+
+      // Token budget guard — restored from old version
+      if (totalTokens >= RUN_TOKEN_CAP) {
+        this.logger.warn(`[session=${sessionId}] token budget exhausted: ${totalTokens}/${RUN_TOKEN_CAP}`);
+        // Force a final deliverable if we have tools used but no artifact
+        if (artifacts.length === 0 && toolsUsedThisRun.length > 0) {
+          messages.push({
+            role: 'user' as const,
+            content:
+              'TOKEN BUDGET EXHAUSTED. Produce your deliverable NOW: ' +
+              'create_document if you have tool-gathered data, or create_task with is_recommended=true for actionable items. Then stop.',
+          });
+          // Allow one final turn for the deliverable
+        } else {
+          break; // exit loop — will hit the completion/max-turns path below
+        }
+      }
+
       // Context window guard
       const serialized = JSON.stringify(messages);
       if (serialized.length > CONTEXT_HARD_LIMIT) {
@@ -278,7 +559,7 @@ export class AgentRunnerService {
           systemPrompt,
           messages,
           tools: toAnthropicTools(tools),
-          maxTokens: 4096,
+          maxTokens: 2048,
         });
       } catch (err) {
         const errMsg = `LLM call failed: ${(err as Error).message}`;
@@ -303,6 +584,17 @@ export class AgentRunnerService {
       totalTokens += step.input_tokens + step.output_tokens;
       turnsUsed++;
 
+      // Turn-budget warning: inject a system nudge at the threshold turn
+      if (turnsUsed === TURN_BUDGET_WARNING_AT) {
+        this.logger.warn(
+          `[session=${sessionId}] turn budget warning: ${turnsUsed}/${MAX_TURNS} turns used`,
+        );
+        messages.push({
+          role: 'user' as const,
+          content: `WARNING: You have used ${turnsUsed} of ${MAX_TURNS} turns. Wrap up — call create_document with whatever results you have now and finish.`,
+        });
+      }
+
       // Append assistant message
       messages.push({
         role: 'assistant' as const,
@@ -311,13 +603,83 @@ export class AgentRunnerService {
 
       // Done?
       if (step.stop_reason !== 'tool_use') {
-        const finalText = step.text ?? '';
+        // Enforce deliverable: if no artifact was produced and we have turns left,
+        // inject a forcing message and continue the loop — but only ONCE to prevent infinite loop.
+        // For medium/low agentic value tasks, allow recommended tasks as a valid deliverable.
+        if (
+          artifacts.length === 0 &&
+          turnsUsed < MAX_TURNS - 2 &&
+          toolsUsedThisRun.length > 0 && // at least did something (not a bare chat loop)
+          !forcedDocumentAttempt // only force once — old version didn't force at all
+        ) {
+          forcedDocumentAttempt = true;
+          this.logger.warn(
+            `[session=${sessionId}] No artifact produced after ${turnsUsed} turns — forcing deliverable (once)`,
+          );
+          messages.push({
+            role: 'user' as const,
+            content:
+              'You used tools but did not produce a deliverable. ' +
+              'If your tools found specific real data (URLs, prices, contacts, code results, live information), call create_document with those findings. ' +
+              'If you only have training-knowledge advice, call create_task with is_recommended=true for each actionable item instead (use task_type="HABIT" for recurring actions). ' +
+              'Do one or the other now.',
+          });
+          continue; // go back to the top of the while loop — but only this once
+        }
+
+        // Forced gotcha search: if the agent did research/document work but never searched
+        // for pitfalls/gotchas, inject one more turn to force it. Only for insight-relevant categories.
+        const insightCategories = new Set([
+          'RESEARCH_SYNTHESIS', 'DOCUMENT_CREATION', 'CODE_AND_DATA',
+          'HEALTH_FITNESS', 'SCHEDULING_PLANNING', 'LEARNING_EDUCATION',
+          'DATA_ANALYSIS_REPORT', 'FILE_AND_SEARCH', 'GENERAL',
+          'MEDIA_AND_CONTENT',
+        ]);
+        const didResearchWork = toolsUsedThisRun.some((t) =>
+          ['web_search', 'web_fetch', 'openalex_search', 'semantic_scholar_search', 'execute_code', 'create_document'].includes(t),
+        );
+        if (
+          !forcedGotchaSearch &&
+          didResearchWork &&
+          turnsUsed < MAX_TURNS - 1 &&
+          taskCategory &&
+          insightCategories.has(taskCategory)
+        ) {
+          forcedGotchaSearch = true;
+          // Check if the agent already searched for pitfalls/gotchas
+          // (heuristic: if they did 3+ web_searches, they likely covered gotchas)
+          const webSearchCount = toolsUsedThisRun.filter((t) => t === 'web_search').length;
+          if (webSearchCount < 3) {
+            this.logger.log(
+              `[session=${sessionId}] Forcing gotcha search before completion`,
+            );
+            messages.push({
+              role: 'user' as const,
+              content:
+                'Before you finish: run ONE web_search for common pitfalls, gotchas, or community opinions about your findings or approach. ' +
+                'Query example: "[topic] common problems reddit" or "[approach] gotchas". ' +
+                'Include any real warnings found in your response. If the search finds nothing notable, just say so and finish.',
+            });
+            continue; // one more turn for the gotcha search
+          }
+        }
+
+        // Generate one consolidated execution report
+        const executionReport = await this.generateExecutionReport(
+          task,
+          toolsUsedThisRun,
+          artifacts,
+          userRole,
+        );
+
+        // Core status update — must succeed (completion_report included to avoid race condition)
         await this.agentState.update(sessionId, {
           status: 'completed',
           messages,
           artifacts,
           total_tokens_used: totalTokens,
           turns_used: turnsUsed,
+          ...(executionReport ? { completion_report: executionReport } : {}),
         });
         this.audit.emit({
           sessionId,
@@ -335,6 +697,19 @@ export class AgentRunnerService {
             userId,
           );
         }
+        // Write session_metadata for behavioral analysis (fire-and-forget)
+        this.agentState.update(sessionId, {
+          session_metadata: {
+            start_hour: new Date(session.created_at).getUTCHours(),
+            tool_sequence: toolsUsedThisRun,
+            task_category: taskCategory,
+            brief_strategy: executionBrief?.strategy?.slice(0, 200),
+          },
+        }).catch(() => { /* non-fatal */ });
+
+        // NOTE: We intentionally do NOT write session telemetry to Mem0 here.
+        // Mem0 is for user context only (who the user is, their preferences, capabilities).
+        // Session data (tools used, artifact titles, turn counts) lives in session_metadata.
         this.logger.log(
           `[session=${sessionId}] completed in ${turnsUsed} turns, ${totalTokens} tokens`,
         );
@@ -343,11 +718,18 @@ export class AgentRunnerService {
           artifacts,
           totalTokensUsed: totalTokens,
           turnsUsed,
-          finalText,
+          finalText: executionReport,
         };
       }
 
-      // Tool dispatch
+      // ── Tool dispatch (parallel) ──────────────────────────────────────────
+      // All tool calls from a single LLM turn are dispatched concurrently.
+      // This is safe because:
+      //   - JS is single-threaded: array.push() calls don't race
+      //   - riskTier-2 suspension uses a guard (first suspension wins)
+      //   - Loop detection history is per-session; within-turn duplicates are
+      //     rare and acceptable (they were already blocked by loop detection)
+
       const toolResults: Array<{
         type: 'tool_result';
         tool_use_id: string;
@@ -355,56 +737,71 @@ export class AgentRunnerService {
         is_error?: boolean;
       }> = [];
 
-      for (const toolCall of step.tool_calls ?? []) {
+      const rawToolCalls = step.tool_calls ?? [];
+
+      // Phase 1 — pre-flight: validate, log, fire audit events for all calls
+      const preparedCalls = rawToolCalls.map((toolCall) => {
         const tool = tools.find((t) => t.name === toolCall.name);
-
-        if (!tool) {
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: toolCall.id,
-            content: [
-              { type: 'text', text: `Tool "${toolCall.name}" not found.` },
-            ],
-            is_error: true,
-          });
-          continue;
-        }
-
         const paramsSummary = JSON.stringify(toolCall.input).slice(0, 100);
         onToolCall?.(toolCall.name, paramsSummary);
         this.logger.debug(
           `[session=${sessionId}] tool_call: ${toolCall.name}(${paramsSummary})`,
         );
-
-        this.audit.toolCall({
-          sessionId,
-          userId,
-          toolName: toolCall.name,
-          riskTier: tool.riskTier,
-          params: toolCall.input,
-        });
-
-        const callStart = Date.now();
-        let result;
-        try {
-          result = await tool.execute(
-            toolCall.id,
-            toolCall.input,
-            context,
-            signal,
-          );
-        } catch (err) {
-          result = {
-            content: [
-              {
-                type: 'text' as const,
-                text: `Tool execution error: ${(err as Error).message}`,
-              },
-            ],
-            isError: true,
-          };
+        if (tool) {
+          this.audit.toolCall({
+            sessionId,
+            userId,
+            toolName: toolCall.name,
+            riskTier: tool.riskTier,
+            params: toolCall.input,
+          });
         }
-        const durationMs = Date.now() - callStart;
+        return { toolCall, tool };
+      });
+
+      // Phase 2 — execute all calls in parallel
+      const executionResults = await Promise.all(
+        preparedCalls.map(async ({ toolCall, tool }) => {
+          if (!tool) {
+            return { toolCall, tool: null, result: null, durationMs: 0 };
+          }
+          const callStart = Date.now();
+          let result;
+          try {
+            result = await tool.execute(
+              toolCall.id,
+              toolCall.input,
+              context,
+              signal,
+            );
+          } catch (err) {
+            result = {
+              content: [
+                {
+                  type: 'text' as const,
+                  text: `Tool execution error: ${(err as Error).message}`,
+                },
+              ],
+              isError: true,
+            };
+          }
+          return { toolCall, tool, result, durationMs: Date.now() - callStart };
+        }),
+      );
+
+      // Phase 3 — post-process sequentially (audit, artifacts, critic, suspension)
+      for (const { toolCall, tool, result: rawResult, durationMs } of executionResults) {
+        if (!tool || !rawResult) {
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: toolCall.id,
+            content: [{ type: 'text', text: `Tool "${toolCall.name}" not found.` }],
+            is_error: true,
+          });
+          continue;
+        }
+
+        let result = rawResult;
 
         this.audit.toolResult({
           sessionId,
@@ -430,7 +827,6 @@ export class AgentRunnerService {
           artifacts.push(result.artifact);
           onArtifact?.(result.artifact);
 
-          // Critic check for deliverable artifacts
           if (result.needsCriticCheck && intent) {
             try {
               const criticResult = await this.critic.critique(
@@ -449,7 +845,6 @@ export class AgentRunnerService {
               });
 
               if (!criticResult.passed) {
-                // Inject patch instruction into tool result
                 const patchInstruction = this.critic.buildPatchInstruction(
                   criticResult,
                   result.artifact.title,
@@ -457,7 +852,7 @@ export class AgentRunnerService {
                 result = {
                   ...result,
                   content: [{ type: 'text' as const, text: patchInstruction }],
-                  isError: false, // treat as guidance, not hard error
+                  isError: false,
                 };
               }
             } catch (err) {
@@ -468,9 +863,8 @@ export class AgentRunnerService {
           }
         }
 
-        // If guardrail fired → loop is now suspended
+        // If guardrail fired → loop is now suspended (check after all parallel calls complete)
         if (suspended) {
-          // Save current state and exit
           await this.agentState.update(sessionId, {
             messages,
             artifacts,
@@ -517,7 +911,7 @@ export class AgentRunnerService {
     }
 
     // Max turns reached
-    const errMsg = `Max turns (${MAX_TURNS}) reached without completing the task.`;
+    const errMsg = `Max turns (${MAX_TURNS.toString()}) reached without completing the task.`;
     await this.agentState.update(sessionId, {
       status: 'failed',
       error_message: errMsg,
@@ -619,45 +1013,173 @@ export class AgentRunnerService {
     });
   }
 
-  private buildTaskPrompt(task: string, context: AgentContext): string {
+  private buildTaskPrompt(
+    task: string,
+    context: AgentContext,
+    goalContextSummary?: string,
+    graphChecklist?: string,
+  ): string {
     return [
       `Task: ${task}`,
       context.goalId ? `Goal ID: ${context.goalId}` : null,
+      goalContextSummary ?? null,
       context.taskId ? `Task ID: ${context.taskId}` : null,
+      context.userRole && context.userRole !== 'general' ? `User type: ${context.userRole}` : null,
+      context.enabledIntegrations?.length ? `Active integrations: ${context.enabledIntegrations.join(', ')}` : null,
+      // Graph checklist — injected into turn-0 only, gets summarized out on long sessions
+      graphChecklist ? `\n${graphChecklist}` : null,
     ]
       .filter(Boolean)
       .join('\n');
   }
 
-  private async buildSystemPrompt(
-    userId: string,
-    goalId?: string,
-  ): Promise<string> {
-    const [memoryFacts, userProfile] = await Promise.allSettled([
-      this.memory.retrieveForContext(userId, {
-        query: 'user goals preferences habits',
-        limit: 10,
-      }),
-      this.supabase.admin
-        .from('user_profiles')
-        .select('display_name')
-        .eq('user_id', userId)
-        .single(),
-    ]);
-
-    void goalId; // used by goal_context tool directly
-
+  private buildSystemPromptFromContext(
+    displayName: string | undefined,
+    memoryFacts: string[],
+    userRole?: string,
+    enabledIntegrations?: string[],
+    currentGoalContext?: string,
+    domain?: string,
+    behavioralProfile?: BehavioralProfileForPrompt,
+    goalVelocity?: Parameters<typeof buildAgenticSystemPrompt>[0]['goalVelocity'],
+    isInteractiveReply?: boolean,
+  ): string {
     return buildAgenticSystemPrompt({
-      userName:
-        memoryFacts.status === 'rejected'
-          ? undefined
-          : userProfile.status === 'fulfilled' && !userProfile.value.error
-            ? (userProfile.value.data as { display_name?: string } | null)
-                ?.display_name
-            : undefined,
-      memoryFacts: memoryFacts.status === 'fulfilled' ? memoryFacts.value : [],
+      userName: displayName,
+      memoryFacts,
       todayDate: new Date().toISOString().split('T')[0],
+      userRole,
+      enabledIntegrations,
+      currentGoalContext,
+      domain,
+      behavioralProfile,
+      goalVelocity,
+      isInteractiveReply,
     });
+  }
+
+  /**
+   * Generate a single consolidated execution report after session completes.
+   * Reports ONLY: actions taken, artifacts produced, non-obvious insights from tools.
+   * No coaching, no motivational language, no generic advice.
+   */
+  private async generateExecutionReport(
+    task: string,
+    toolsUsed: string[],
+    artifacts: AgentArtifact[],
+    _userRole?: string,
+  ): Promise<string> {
+    try {
+      const artifactSummary = artifacts
+        .map((a) => `- [${a.type.toUpperCase()}] "${a.title}": ${a.content.slice(0, 200)}...`)
+        .join('\n');
+      const toolsSummary = [...new Set(toolsUsed)].join(', ') || 'none';
+
+      const report = await this.llm.complete({
+        taskType: LlmTaskType.EXECUTION_REPORT,
+        systemPrompt: `You are VICI's execution reporter. Write a minimal report of what was ACTUALLY DONE with tools.
+
+RULES:
+- List ONLY: actions taken via tools, artifacts produced, non-obvious insights found via tools.
+- Non-obvious insights = warnings, gotchas, community views from forums, overlooked problems, alternative approaches discovered during research. Include these ONLY if they were found via tool calls.
+- NO generic advice, coaching, motivational language, or "you might want to" suggestions.
+- NO process description ("I searched for..." / "I then analyzed...").
+- If no artifacts were produced, report what was created instead (recommended tasks/habits).
+- Keep under 150 words. No prose paragraphs.
+
+FORMAT:
+✅ [What was done — specific tool results with numbers/names. Not process.]
+📄 [Artifacts produced — or recommended items created in VICI]
+⚠️ [Non-obvious insight from tools — only if found. Omit line entirely if none.]
+👉 [One concrete next step]`,
+        userMessage: `Task: ${task}\n\nTools used: ${toolsSummary}\n\nArtifacts produced:\n${artifactSummary || '(no artifacts — recommended tasks/habits may have been created)'}`,
+        maxTokens: 250,
+      });
+      return report;
+    } catch {
+      // Non-fatal — return basic summary if report generation fails
+      return artifacts.length > 0
+        ? `Done. Produced ${artifacts.length.toString()} artifact(s): ${artifacts.map((a) => `"${a.title}"`).join(', ')}.`
+        : 'Task completed. Check your Recommendations inbox for suggested items.';
+    }
+  }
+
+  /**
+   * For low-agentic-value tasks: generate concrete recommended tasks/habits
+   * and insert them directly into the VICI system. Avoids the full agent loop.
+   * Returns the count of items created.
+   */
+  private async createRecommendedItems(
+    task: string,
+    userId: string,
+    goalId: string | undefined,
+    memoryFacts: string[],
+    userRole: string,
+  ): Promise<number> {
+    try {
+      const memoryContext = memoryFacts.length > 0
+        ? `\nUser context: ${memoryFacts.slice(0, 5).join('; ')}`
+        : '';
+
+      const raw = await this.llm.complete({
+        taskType: LlmTaskType.TASK_BREAKDOWN,
+        systemPrompt: `You are VICI's task planner. Convert the user's request into 3-7 concrete, actionable tasks or habits.
+
+RULES:
+- Each item must be a SPECIFIC action the user can do, not generic advice.
+- BAD: "Practice regularly", "Stay consistent", "Review material"
+- GOOD: "Practice piano scales (C major, G major) for 20 minutes", "Complete 5 LeetCode easy problems on arrays", "Run 3 miles at easy pace"
+- For recurring daily/weekly actions, mark as HABIT.
+- For one-time actions, mark as TASK.
+- Keep titles under 60 characters. Action-oriented (start with a verb).
+
+Output ONLY a JSON array:
+[{"title": "...", "type": "TASK|HABIT", "description": "one sentence context if needed"}]`,
+        userMessage: `User request: ${task}\nUser role: ${userRole}${memoryContext}`,
+        maxTokens: 512,
+      });
+
+      // Parse the JSON array
+      const jsonStr = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+      const start = jsonStr.indexOf('[');
+      const end = jsonStr.lastIndexOf(']');
+      if (start === -1 || end === -1) return 0;
+
+      const items = JSON.parse(jsonStr.slice(start, end + 1)) as Array<{
+        title?: string;
+        type?: string;
+        description?: string;
+      }>;
+
+      if (!Array.isArray(items) || items.length === 0) return 0;
+
+      // Insert recommended items into the tasks table
+      const rows = items.slice(0, 7).filter((item) => item.title).map((item) => ({
+        user_id: userId,
+        goal_id: goalId ?? null,
+        title: (item.title as string).slice(0, 120),
+        description: item.description ?? null,
+        task_type: item.type === 'HABIT' ? 'HABIT' : 'TASK',
+        status: 'TODO',
+        is_recommended: true,
+      }));
+
+      if (rows.length === 0) return 0;
+
+      const { error } = await this.supabase.admin
+        .from('tasks')
+        .insert(rows);
+
+      if (error) {
+        this.logger.warn(`[createRecommendedItems] insert failed: ${error.message}`);
+        return 0;
+      }
+
+      return rows.length;
+    } catch (err) {
+      this.logger.warn(`[createRecommendedItems] failed: ${(err as Error).message}`);
+      return 0;
+    }
   }
 
   /** Compress early turns to free up context space */
@@ -708,12 +1230,15 @@ export class AgentRunnerService {
       document_enabled: true,
       research_enabled: true,
       scheduling_enabled: false,
-      code_execution_enabled: false,
+      code_execution_enabled: true,
       auto_approve: false,
       web_search_enabled: true,
       file_access_enabled: true,
       task_write_enabled: true,
       calendar_enabled: false,
+      enabled_integrations: [],
+      integration_configs: {},
+      user_role: 'professional',
       daily_token_budget: 50000,
       updated_at: new Date().toISOString(),
     }) as AgenticPermissions;

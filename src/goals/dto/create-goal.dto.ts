@@ -3,15 +3,19 @@ import {
   IsNotEmpty,
   IsOptional,
   IsDateString,
+  IsIn,
   MaxLength,
   MinLength,
 } from 'class-validator';
 
+const VALID_DOMAINS = [
+  'ENGINEERING', 'ENTREPRENEURSHIP', 'CAREER', 'LEARNING', 'EXAM_PREP',
+  'ACADEMIA', 'FITNESS', 'CREATIVE', 'FINANCE', 'PRODUCTIVITY', 'OTHER',
+];
+
 export class CreateGoalDto {
   /**
-   * The user's stated goal.
-   * Domain is NOT sent here — it is inferred by the LLM.
-   * If vague, the API returns 400 with clarified options.
+   * The user's stated goal. Domain is inferred by the LLM if not provided.
    */
   @IsString()
   @IsNotEmpty()
@@ -23,6 +27,12 @@ export class CreateGoalDto {
   @IsString()
   @MaxLength(2000)
   description?: string;
+
+  /** Optional domain hint from the client — LLM still validates/infers if omitted. */
+  @IsOptional()
+  @IsString()
+  @IsIn(VALID_DOMAINS, { message: 'Invalid domain value' })
+  domain?: string;
 
   /**
    * ISO date string: "2026-08-01". Optional — if omitted, the server will

@@ -8,10 +8,12 @@ import {
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { LlmRouterService } from '../llm/llm-router.service.js';
 import { LlmTaskType } from '../llm/llm-task-type.enum.js';
+import { AgentPromptPlannerService } from './agent-prompt-planner.service.js';
 import {
   TASK_BREAKDOWN_SYSTEM,
   buildTaskBreakdownMessage,
 } from '../llm/prompts/task-breakdown.prompt.js';
+import { BehavioralSignalService } from '../behavioral/behavioral-signal.service.js';
 import type {
   TaskRow,
   HabitLogRow,
@@ -33,6 +35,8 @@ export class TasksService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly llm: LlmRouterService,
+    private readonly agentPromptPlanner: AgentPromptPlannerService,
+    private readonly behavioralSignal: BehavioralSignalService,
   ) {}
 
   // ── Utilities ─────────────────────────────────────────────────────────────
@@ -71,16 +75,50 @@ export class TasksService {
     const weekStart = weekStartOverride ?? this.getMondayOf(new Date());
     const weekEnd = this.getSundayOf(weekStart);
 
-    // ── 1. Load goal ──────────────────────────────────────────────────────
-    const { data: goalData, error: goalErr } = await this.supabase.admin
-      .from('user_goals')
-      .select('id, title, domain, user_id')
-      .eq('id', goalId)
-      .eq('user_id', userId)
-      .single();
+    // ── 1+2+4. Parallel fetch: goal, pending milestones, user profile ────────
+    // Milestone strategy: fetch the next 6 PENDING milestones in sequence order
+    // across ALL phases. This is independent of calendar dates — milestone
+    // week_start_date/week_end_date are set at goal-creation time and drift out
+    // of sync with real calendar weeks as time passes. The idempotency check
+    // below ensures we don't re-generate tasks that are already active.
+    const MILESTONE_SELECT =
+      'id, title, description, effort_score, estimated_duration_minutes, energy_level_required, executor, produces, requires, week_start_date, week_end_date, week_number, goal_phases!inner(goal_id, user_id, phase_number)';
+
+    const [
+      { data: goalData, error: goalErr },
+      { data: milestoneData, error: msErr },
+      { data: profileData },
+      behavioralProfileResult,
+    ] = await Promise.all([
+      this.supabase.admin
+        .from('user_goals')
+        .select('id, title, domain, user_id')
+        .eq('id', goalId)
+        .eq('user_id', userId)
+        .single(),
+      this.supabase.admin
+        .from('milestones')
+        .select(MILESTONE_SELECT)
+        .eq('goal_phases.goal_id', goalId)
+        .eq('user_id', userId)
+        .eq('completed', false)
+        .not('status', 'eq', 'completed')
+        .order('week_number', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(6),
+      this.supabase.admin
+        .from('user_profiles')
+        .select('display_name, bio, working_hours_start, working_hours_end, user_role')
+        .eq('user_id', userId)
+        .maybeSingle(),
+      this.behavioralSignal.loadProfile(userId).catch(() => null),
+    ]);
 
     if (goalErr || !goalData) {
       throw new NotFoundException('Goal not found or access denied');
+    }
+    if (msErr) {
+      throw new BadRequestException(`Failed to load milestones: ${msErr.message}`);
     }
 
     const goal = goalData as {
@@ -90,115 +128,129 @@ export class TasksService {
       user_id: string;
     };
 
-    // ── 2. Load milestones for this week ──────────────────────────────────
-    // Milestones with week_start <= weekEnd AND week_end >= weekStart (overlapping)
-    // OR milestones whose week_start matches this week exactly.
-    // milestones links to goal via phase_id → goal_phases.goal_id (no direct goal_id column)
-    // Use !inner join: milestones → goal_phases filtered by goal_id + user_id
-    const { data: milestoneData, error: msErr } = await this.supabase.admin
-      .from('milestones')
-      .select(
-        'id, title, description, effort_score, estimated_duration_minutes, energy_level_required, week_start_date, week_end_date, goal_phases!inner(goal_id, user_id)',
-      )
-      .eq('goal_phases.goal_id', goalId)
-      .eq('user_id', userId)
-      .eq('completed', false)
-      .lte('week_start_date', weekEnd)
-      .gte('week_end_date', weekStart)
-      .order('week_start_date', { ascending: true });
-
-    if (msErr)
-      throw new BadRequestException(
-        `Failed to load milestones: ${msErr.message}`,
-      );
-
-    const milestones = (milestoneData ?? []) as Array<{
+    type MilestoneRecord = {
       id: string;
       title: string;
       description: string | null;
       effort_score: number;
       estimated_duration_minutes: number | null;
       energy_level_required: string | null;
+      executor: string | null;
+      produces: string | null;
+      requires: string | null;
       week_start_date: string | null;
       week_end_date: string | null;
-    }>;
+    };
+
+    const allPending = (milestoneData ?? []) as MilestoneRecord[];
+
+    this.logger.log(
+      `generateWeekTasks: found ${allPending.length} pending milestones for goal=${goalId} week=${weekStart}`,
+    );
+
+    // ── Skip milestones that already have tasks (unless force=true) ──────────
+    // After a week's tasks are done, those milestones still show as "pending"
+    // (milestone completion is a separate action). Without this filter, every
+    // "Generate Next Week" click would regenerate for the SAME milestones. We
+    // advance by skipping milestones that already have any tasks in the DB.
+    let milestones: MilestoneRecord[];
+    if (forceRegenerate) {
+      milestones = allPending;
+    } else {
+      const allPendingIds = allPending.map((m) => m.id);
+      if (allPendingIds.length > 0) {
+        const { data: existingTaskMs } = await this.supabase.admin
+          .from('tasks')
+          .select('milestone_id')
+          .eq('user_id', userId)
+          .eq('goal_id', goalId)
+          .in('milestone_id', allPendingIds);
+
+        const alreadyHasTasks = new Set(
+          (existingTaskMs ?? []).map((t: { milestone_id: string }) => t.milestone_id),
+        );
+
+        // Prefer milestones with no existing tasks; if all have tasks, include all
+        // (idempotency check below will serve them from cache)
+        const withoutTasks = allPending.filter((m) => !alreadyHasTasks.has(m.id));
+        milestones = withoutTasks.length > 0 ? withoutTasks : allPending;
+        this.logger.log(
+          `generateWeekTasks: ${alreadyHasTasks.size} milestones already have tasks → using ${milestones.length} fresh milestones`,
+        );
+      } else {
+        milestones = allPending;
+      }
+    }
+
+    // Build executor map once — used in all return paths
+    const milestoneExecutorMap: Record<string, string> = {};
+    for (const m of [...allPending]) {
+      milestoneExecutorMap[m.id] = m.executor ?? 'user';
+    }
 
     if (milestones.length === 0) {
       this.logger.log(
-        `generateWeekTasks: no milestones for goal=${goalId} week=${weekStart}`,
+        `generateWeekTasks: no milestones found for goal=${goalId} week=${weekStart}`,
       );
       return {
         generated: [],
         milestone_ids_processed: [],
         week_start: weekStart,
         week_end: weekEnd,
+        milestone_executor_map: milestoneExecutorMap,
+        freshly_generated: false,
+        goal_title: goal.title,
+        goal_domain: goal.domain,
       };
     }
 
-    // ── 3. Idempotency check ──────────────────────────────────────────────
+    // ── 3. Idempotency check — return cached active tasks if already generated ─
+    const msIds = milestones.map((m) => m.id);
     if (!forceRegenerate) {
-      const msIds = milestones.map((m) => m.id);
       const { data: existing } = await this.supabase.admin
         .from('tasks')
-        .select('task_id')
+        .select('*')
         .eq('user_id', userId)
         .eq('week_start', weekStart)
         .in('milestone_id', msIds)
-        .limit(1);
+        .not('status', 'in', '("DONE","CANCELLED")')
+        .order('sequence_number', { ascending: true });
 
       if (existing && existing.length > 0) {
-        // Tasks already exist for this week — return them
-        const { data: allExisting } = await this.supabase.admin
-          .from('tasks')
-          .select('*')
-          .eq('user_id', userId)
-          .eq('week_start', weekStart)
-          .in(
-            'milestone_id',
-            milestones.map((m) => m.id),
-          )
-          .order('priority', { ascending: true });
-
         return {
-          generated: (allExisting ?? []) as TaskRow[],
+          generated: existing as TaskRow[],
           milestone_ids_processed: msIds,
           week_start: weekStart,
           week_end: weekEnd,
+          milestone_executor_map: milestoneExecutorMap,
+          freshly_generated: false, // served from cache — do NOT re-queue
+          goal_title: goal.title,
+          goal_domain: goal.domain,
         };
       }
     }
 
-    // ── 4. Fetch user context for personalisation ─────────────────────────
+    // ── 4. Build user context from already-fetched profile ────────────────
     let userContext = '';
-    try {
-      const { data: profileData } = await this.supabase.admin
-        .from('user_profiles')
-        .select(
-          'display_name, bio, working_hours_start, working_hours_end, energy_completion_hours',
-        )
-        .eq('user_id', userId)
-        .single();
-
-      if (profileData) {
-        const p = profileData as {
-          display_name: string | null;
-          bio: string | null;
-          working_hours_start: number | null;
-          working_hours_end: number | null;
-          energy_completion_hours: Record<string, number> | null;
-        };
-        userContext = [
-          p.display_name ? `Name: ${p.display_name}` : '',
-          p.bio ? `Bio: ${p.bio}` : '',
-          p.working_hours_start != null
-            ? `Working hours: ${p.working_hours_start}:00–${p.working_hours_end ?? 18}:00`
-            : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-      }
-    } catch {
-      // non-critical, proceed without context
+    let userRole = 'general';
+    if (profileData) {
+      const p = profileData as {
+        display_name: string | null;
+        bio: string | null;
+        working_hours_start: number | null;
+        working_hours_end: number | null;
+        user_role: string | null;
+      };
+      userRole = p.user_role ?? 'general';
+      userContext = [
+        p.display_name ? `Name: ${p.display_name}` : '',
+        p.bio ? `Bio: ${p.bio}` : '',
+        p.working_hours_start != null
+          ? `Working hours: ${p.working_hours_start}:00–${p.working_hours_end ?? 18}:00`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
     }
 
     // ── 5. Call TASK_BREAKDOWN LLM ────────────────────────────────────────
@@ -209,6 +261,7 @@ export class TasksService {
       weekEnd,
       milestones,
       userContext,
+      behavioralConstraints: behavioralProfileResult ?? undefined,
     });
 
     let llmRaw: string;
@@ -217,7 +270,8 @@ export class TasksService {
         taskType: LlmTaskType.TASK_BREAKDOWN,
         systemPrompt: TASK_BREAKDOWN_SYSTEM,
         userMessage,
-        maxTokens: 2048,
+        maxTokens: 4096, // 2048 truncated large pipelines (9+ milestones × 3 tasks each ≈ 3500 tokens)
+        jsonMode: true,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -227,16 +281,30 @@ export class TasksService {
     // ── 6. Parse LLM JSON ─────────────────────────────────────────────────
     let parsed: LlmTaskBreakdownResponse;
     try {
-      // Strip potential markdown fences (defensive)
-      const cleaned = llmRaw
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/\s*```\s*$/i, '')
+      // Strip markdown fences, then extract the outermost {...} block as a
+      // last-resort fallback in case the model adds prose around the JSON.
+      const stripped = llmRaw
+        .replace(/^```json\s*/im, '')
+        .replace(/^```\s*/im, '')
+        .replace(/\s*```\s*$/im, '')
         .trim();
-      parsed = JSON.parse(cleaned) as LlmTaskBreakdownResponse;
+
+      // Try direct parse first (covers jsonMode responses and clean outputs)
+      let jsonStr = stripped;
+      if (!jsonStr.startsWith('{')) {
+        // Find first '{' and last '}' — handles leading prose
+        const start = stripped.indexOf('{');
+        const end = stripped.lastIndexOf('}');
+        if (start !== -1 && end > start) {
+          jsonStr = stripped.slice(start, end + 1);
+        }
+      }
+
+      this.logger.debug(`TASK_BREAKDOWN raw (first 300): ${llmRaw.slice(0, 300)}`);
+      parsed = JSON.parse(jsonStr) as LlmTaskBreakdownResponse;
     } catch {
       this.logger.error(
-        `TASK_BREAKDOWN LLM returned non-JSON: ${llmRaw.slice(0, 200)}`,
+        `TASK_BREAKDOWN LLM returned non-JSON. Raw (500 chars): ${llmRaw.slice(0, 500)}`,
       );
       throw new BadRequestException(
         'LLM returned invalid JSON for task breakdown',
@@ -249,19 +317,64 @@ export class TasksService {
       );
     }
 
+    // ── 6b. Enrich agent tasks with o4-mini execution briefs ──────────────
+    // Build a milestone lookup map for the planner (only needs executor-tagged fields)
+    const milestoneMapForPlanner = new Map<string, {
+      title: string;
+      description: string | null;
+      executor: string | null;
+      produces: string | null;
+      requires: string | null;
+    }>();
+    for (const m of milestones) {
+      milestoneMapForPlanner.set(m.id, {
+        title: m.title,
+        description: m.description,
+        executor: m.executor,
+        produces: m.produces,
+        requires: m.requires,
+      });
+    }
+
+    const hasAgentTasks = parsed.tasks.some((t) => {
+      const ms = milestoneMapForPlanner.get(t.milestone_id);
+      return ms?.executor === 'agent' && t.task_type === 'TASK';
+    });
+
+    if (hasAgentTasks) {
+      try {
+        parsed.tasks = await this.agentPromptPlanner.enrichAgentTasks({
+          goalTitle: goal.title,
+          domain: goal.domain,
+          weekStart,
+          weekEnd,
+          tasks: parsed.tasks,
+          milestoneMap: milestoneMapForPlanner,
+          userContext,
+          userRole,
+        });
+      } catch (err) {
+        // Enrichment failure is non-fatal — proceed with TASK_BREAKDOWN agent_prompts
+        this.logger.warn(
+          `generateWeekTasks: agent prompt enrichment failed (non-fatal): ${(err as Error).message}`,
+        );
+      }
+    }
+
     // ── 7. Build valid milestone_id set ───────────────────────────────────
     const validMilestoneIds = new Set(milestones.map((m) => m.id));
 
     // ── 8. Insert tasks ───────────────────────────────────────────────────
     const inserts = parsed.tasks
       .filter((t) => t.title && validMilestoneIds.has(t.milestone_id))
-      .map((t) => ({
+      .map((t, idx) => ({
         user_id: userId,
         goal_id: goalId,
         milestone_id: t.milestone_id,
         task_type: t.task_type === 'HABIT' ? 'HABIT' : 'TASK',
         status: 'TODO',
         priority: Math.min(5, Math.max(1, t.priority ?? 3)),
+        sequence_number: idx, // preserves LLM-intended execution order
         title: t.title,
         description: t.description ?? null,
         week_start: weekStart,
@@ -272,13 +385,15 @@ export class TasksService {
           t.task_type === 'HABIT'
             ? (t.recurrence_rule ?? { frequency: 'daily', interval: 1 })
             : null,
-        content:
-          t.habit_target_value != null
-            ? {
-                habit_target_value: t.habit_target_value,
-                habit_target_unit: t.habit_target_unit ?? null,
-              }
-            : null,
+        content: (() => {
+          const c: Record<string, unknown> = {};
+          if (t.habit_target_value != null) {
+            c['habit_target_value'] = t.habit_target_value;
+            c['habit_target_unit'] = t.habit_target_unit ?? null;
+          }
+          if (t.agent_prompt) c['agent_prompt'] = t.agent_prompt;
+          return Object.keys(c).length > 0 ? c : null;
+        })(),
       }));
 
     if (inserts.length === 0) {
@@ -290,6 +405,10 @@ export class TasksService {
         milestone_ids_processed: [...validMilestoneIds],
         week_start: weekStart,
         week_end: weekEnd,
+        milestone_executor_map: milestoneExecutorMap,
+        freshly_generated: false,
+        goal_title: goal.title,
+        goal_domain: goal.domain,
       };
     }
 
@@ -313,6 +432,10 @@ export class TasksService {
       milestone_ids_processed: [...validMilestoneIds],
       week_start: weekStart,
       week_end: weekEnd,
+      milestone_executor_map: milestoneExecutorMap,
+      freshly_generated: true, // just created — safe to queue
+      goal_title: goal.title,
+      goal_domain: goal.domain,
     };
   }
 
@@ -325,19 +448,37 @@ export class TasksService {
 
     // Fetch tasks that are:
     //   a) Due today, OR
-    //   b) In this week (no specific due_at — "do it when you get time"), status != DONE
-    const { data, error } = await this.supabase.admin
+    //   b) In this week (no specific due_at), status != DONE
+    // Includes cohort tasks from cohorts the user is a member of.
+    const { data: cohortIds } = await this.supabase.admin
+      .from('cohort_members')
+      .select('cohort_id')
+      .eq('user_id', userId);
+    const memberCohortIds = (cohortIds ?? []).map(
+      (r: { cohort_id: string }) => r.cohort_id,
+    );
+
+    const baseQuery = this.supabase.admin
       .from('tasks')
       .select('*')
-      .eq('user_id', userId)
       .neq('status', 'DONE')
+      .eq('is_recommended', false)
       .or(
         `due_at.gte.${today}T00:00:00Z,due_at.lte.${today}T23:59:59Z,` +
           `and(week_start.gte.${weekStart},week_start.lte.${weekEnd},due_at.is.null)`,
       )
-      .order('priority', { ascending: true })
+      .order('priority', { ascending: false })
       .order('created_at', { ascending: true });
 
+    // Filter: user's own tasks + cohort tasks
+    const filtered =
+      memberCohortIds.length > 0
+        ? baseQuery.or(
+            `user_id.eq.${userId},cohort_id.in.(${memberCohortIds.join(',')})`,
+          )
+        : baseQuery.eq('user_id', userId);
+
+    const { data, error } = await filtered;
     if (error)
       throw new BadRequestException(
         `Failed to fetch today's tasks: ${error.message}`,
@@ -345,6 +486,72 @@ export class TasksService {
 
     const tasks = (data ?? []) as TaskRow[];
     return this.enrichWithHabitLogs(tasks, userId, today);
+  }
+
+  // ── Focus view (Deep Work / Quick Tasks / Waiting) ───────────────────────
+
+  async getFocusTasks(userId: string): Promise<{
+    deep_work: TaskRow[];
+    quick_tasks: TaskRow[];
+    waiting: TaskRow[];
+  }> {
+    const { data, error } = await this.supabase.admin
+      .from('tasks')
+      .select('*')
+      .eq('user_id', userId)
+      .neq('status', 'DONE')
+      .neq('task_type', 'HABIT')
+      .eq('is_recommended', false)
+      .order('priority', { ascending: false })
+      .order('due_at', { ascending: true });
+
+    if (error)
+      throw new BadRequestException(
+        `Failed to fetch focus tasks: ${error.message}`,
+      );
+
+    const tasks = (data ?? []) as TaskRow[];
+    return {
+      deep_work: tasks.filter(
+        (t) => t.energy_level_required === 'high' && t.status !== 'BLOCKED',
+      ),
+      quick_tasks: tasks.filter(
+        (t) =>
+          (t.energy_level_required === 'low' ||
+            t.energy_level_required === 'medium' ||
+            !t.energy_level_required) &&
+          t.status !== 'BLOCKED',
+      ),
+      waiting: tasks.filter((t) => t.status === 'BLOCKED'),
+    };
+  }
+
+  // ── Upcoming tasks (next 14 days) ─────────────────────────────────────────
+
+  async getUpcomingTasks(userId: string, days = 14): Promise<TaskRow[]> {
+    const from = new Date();
+    from.setDate(from.getDate() + 1); // start tomorrow
+    const to = new Date();
+    to.setDate(to.getDate() + days);
+
+    const { data, error } = await this.supabase.admin
+      .from('tasks')
+      .select('*')
+      .eq('user_id', userId)
+      .neq('status', 'DONE')
+      .neq('task_type', 'HABIT')
+      .eq('is_recommended', false)
+      .gte('due_at', from.toISOString())
+      .lte('due_at', to.toISOString())
+      .order('due_at', { ascending: true })
+      .order('priority', { ascending: false });
+
+    if (error)
+      throw new BadRequestException(
+        `Failed to fetch upcoming tasks: ${error.message}`,
+      );
+
+    return (data ?? []) as TaskRow[];
   }
 
   // ── Get week tasks ───────────────────────────────────────────────────────
@@ -360,6 +567,7 @@ export class TasksService {
       .from('tasks')
       .select('*')
       .eq('user_id', userId)
+      .eq('is_recommended', false)
       .or(
         `week_start.eq.${weekStart},` +
           `and(due_at.gte.${weekStart}T00:00:00Z,due_at.lte.${weekEnd}T23:59:59Z)`,
@@ -384,6 +592,7 @@ export class TasksService {
       .select('*')
       .eq('user_id', userId)
       .eq('task_type', 'HABIT')
+      .eq('is_recommended', false)
       .neq('status', 'DONE')
       .order('priority', { ascending: true });
 
@@ -404,6 +613,9 @@ export class TasksService {
         goal_id: dto.goal_id ?? null,
         milestone_id: dto.milestone_id ?? null,
         parent_task_id: dto.parent_task_id ?? null,
+        cohort_id: dto.cohort_id ?? null,
+        source: dto.source ?? 'personal',
+        blocking_task_id: dto.blocking_task_id ?? null,
         task_type: dto.task_type ?? 'TASK',
         status: 'TODO',
         priority: dto.priority ?? 3,
@@ -420,6 +632,7 @@ export class TasksService {
         recurrence_rule: dto.recurrence_rule ?? null,
         recurrence_ends_at: dto.recurrence_ends_at ?? null,
         content: dto.content ?? null,
+        is_recommended: dto.is_recommended ?? false,
         auto_verify_enabled: dto.auto_verify_enabled ?? false,
         integration_source: dto.integration_source ?? null,
         integration_config: dto.integration_config ?? null,
@@ -505,6 +718,36 @@ export class TasksService {
         `Failed to complete task: ${error.message}`,
       );
     return data as TaskRow;
+  }
+
+  /** Returns the next N pending TASK rows for a goal (used to feed agent triage after task completion). */
+  async getNextPendingTasksForGoal(
+    goalId: string,
+    userId: string,
+    limit = 10,
+  ): Promise<{ tasks: Array<{ title: string; description: string | null; task_type: string; goal_id: string | null }>; goal_domain: string }> {
+    const [tasksResult, goalResult] = await Promise.all([
+      this.supabase.admin
+        .from('tasks')
+        .select('title, description, task_type, goal_id')
+        .eq('goal_id', goalId)
+        .eq('user_id', userId)
+        .eq('status', 'TODO')
+        .order('sequence_number', { ascending: true })
+        .order('created_at', { ascending: true })
+        .limit(limit),
+      this.supabase.admin
+        .from('user_goals')
+        .select('domain')
+        .eq('id', goalId)
+        .eq('user_id', userId)
+        .single(),
+    ]);
+    const domain = (goalResult.data as { domain: string } | null)?.domain ?? 'OTHER';
+    return {
+      tasks: (tasksResult.data ?? []) as Array<{ title: string; description: string | null; task_type: string; goal_id: string | null }>,
+      goal_domain: domain,
+    };
   }
 
   // ── Reschedule a task ────────────────────────────────────────────────────
@@ -705,5 +948,82 @@ export class TasksService {
         ...(todayLogged !== undefined ? { today_logged: todayLogged } : {}),
       } as TaskWithLogs;
     });
+  }
+
+  // ── Recommendations ───────────────────────────────────────────────────────
+
+  /** All pending recommendations for the user (is_recommended=true, not dismissed, not done/cancelled). */
+  async getRecommendations(userId: string): Promise<TaskRow[]> {
+    const { data, error } = await this.supabase.admin
+      .from('tasks')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('is_recommended', true)
+      .is('recommendation_dismissed_at', null)
+      .not('status', 'in', '("CANCELLED","DONE")')
+      .order('created_at', { ascending: false });
+
+    if (error)
+      throw new BadRequestException(`Failed to fetch recommendations: ${error.message}`);
+    return (data ?? []) as TaskRow[];
+  }
+
+  /** Count of pending recommendations — used for the badge. */
+  async getRecommendationCount(userId: string): Promise<number> {
+    const { count, error } = await this.supabase.admin
+      .from('tasks')
+      .select('task_id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('is_recommended', true)
+      .is('recommendation_dismissed_at', null)
+      .not('status', 'in', '("CANCELLED","DONE")');
+
+    if (error) return 0;
+    return count ?? 0;
+  }
+
+  /** Accept: flip is_recommended=false → task joins the normal active list. */
+  async acceptRecommendation(taskId: string, userId: string): Promise<TaskRow> {
+    const { data: existing } = await this.supabase.admin
+      .from('tasks')
+      .select('task_id, user_id, is_recommended')
+      .eq('task_id', taskId)
+      .eq('user_id', userId)
+      .single();
+
+    if (!existing) throw new BadRequestException('Task not found');
+    if (!(existing as { is_recommended: boolean }).is_recommended)
+      throw new BadRequestException('Not a pending recommendation');
+
+    const { data, error } = await this.supabase.admin
+      .from('tasks')
+      .update({ is_recommended: false })
+      .eq('task_id', taskId)
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+
+    if (error) throw new BadRequestException(`Accept failed: ${error.message}`);
+    return data as TaskRow;
+  }
+
+  /** Reject: hard-delete the recommendation row. */
+  async rejectRecommendation(taskId: string, userId: string): Promise<void> {
+    const { data: existing } = await this.supabase.admin
+      .from('tasks')
+      .select('task_id, user_id, is_recommended')
+      .eq('task_id', taskId)
+      .eq('user_id', userId)
+      .single();
+
+    if (!existing) throw new BadRequestException('Task not found');
+
+    const { error } = await this.supabase.admin
+      .from('tasks')
+      .delete()
+      .eq('task_id', taskId)
+      .eq('user_id', userId);
+
+    if (error) throw new BadRequestException(`Reject failed: ${error.message}`);
   }
 }

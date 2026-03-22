@@ -126,8 +126,407 @@
   * [x] Implement /api/v1/analytics/growth endpoints: GET growth, GET growth/history, POST growth/compute.
   * [x] Confirm /health endpoint works for Railway routing and AWS ALB.
   * [x] Fix agentic skill matching: richer embeddings (example_queries), discovery Lambda fallback in SkillRegistryService, FULL_EXECUTE threshold 0.6 → 0.43. CSV/PDF/Excel tasks now reach FULL_EXECUTE. tsc --noEmit → 0 errors.
-* [ ] **Day 20: AWS IaC + Production Deploy (Phase 1)**
-  * [ ] Generate /terraform directory with VPC, ECS Fargate, Task Definitions, ALB, ECR. *(Do NOT apply)*.
-  * [ ] Final code polish and tsc strict checks.
-  * [ ] Deploy Dockerfile to Railway via GitHub integration.
-  * [ ] Configure Supabase production connection pooling URL (Supavisor).
+* [x] **Day 20: AWS IaC + Production Deploy (Phase 1)**
+  * [x] Terraform in /terraform/lambda/ — ECR repos + IAM + 2 Lambda functions (sandbox Python 3.12, discovery Node 20). Both Lambdas live in ap-south-1 and verified working.
+  * [x] `railway.toml` in place. Code pushed to origin/main. Railway deploy pending env var config in dashboard.
+  * [x] `tsc --noEmit` → 0 errors.
+
+## **🔧 Post-MVP Hardening (2026-03-21)**
+
+* [x] **Agent tool correctness**
+  * [x] `find_contact` — Foursquare Places API (Strategy 2, 100K/mo free), richer Google Places fields
+  * [x] `find_professional` — Hunter.io + Google Knowledge Graph + Brave/DDG fallback (new tool)
+  * [x] `spawn_subtask` — gated behind `spawn_subtask_enabled` permission (defaults false); filtered from LLM tool list for regular users
+  * [x] `memory_store` — description rewritten: ONLY durable user-context facts. NOT task outputs or session results.
+
+* [x] **Agent loop correctness**
+  * [x] Graph checklist injection (TaskGraphPlannerService.buildGraphChecklist → turn-0 prompt)
+  * [x] Parallel tool dispatch (3-phase Promise.all pattern)
+  * [x] goal_id threading: controller → BullMQ job → agentRunner.run()
+  * [x] Document enforcement: forces create_document when loop ends without artifact
+  * [x] Execution report: conditional 📄 vs 📋 line (no hallucinated artifact claims)
+
+* [x] **Mem0 data integrity**
+  * [x] Removed session telemetry write from agent-runner (was storing tool names, artifact titles, turn counts)
+  * [x] MEMORY_EXTRACTION_SYSTEM prompt: explicit rejection of operational content
+  * [x] Mem0 contract documented in context.md
+
+* [x] **Workflow test suite (test-workflow.mjs)**
+  * [x] 5 real user scenarios (Researcher, Student, Founder, Athlete, Output Quality)
+  * [x] 63 assertions — document quality, content specificity, no placeholders, role-appropriate format
+  * [x] 100% pass rate (63/63) — full suite verified
+
+## **📱 Flutter App + Integrations Sprint: Days 21-30 (2026-03-23 → 2026-04-01)**
+
+**Goal:** Ship v0.0 — a real Flutter mobile app backed by the existing API, with native integrations (Apple Health, Google Calendar, Strava, GitHub). By April 1, VICI is presentable to investors on a phone: goal creation → AI breakdown → agent execution → integration-verified completion → behavioral adaptation → daily briefs. Only proactive intelligence polishing remains.
+
+**React webapp (`/webapp/`) is a test harness only — not the product.**
+
+**What already exists (backend — Day 20 baseline):**
+- 80+ REST endpoints, all functional and tested
+- OAuth 2.0 for GitHub, Strava, Google Calendar, Notion, Linear (encrypted tokens, reader service, agent tool)
+- `integration-sync` cron job (every 6h), `auto_verify_enabled` + `integration_source` on tasks
+- Home feed (11 card types), Capture (classify + auto-queue), Velocity (11 metrics), Behavioral (5 signals)
+- Agent: 23 tools, DomainPlanner, TaskClassifier, pipeline state, critic, tool pipeline
+- WebSocket gateway at `/ws` (Socket.io, JWT auth)
+- SSE streaming for goal breakdown
+
+**Two parallel tracks:**
+- **Track A (primary):** Flutter app — screens, navigation, native integrations
+- **Track B (parallel):** Backend completion — Tavily search, integration writes, auto-verify, security
+
+---
+
+### **Day 21 (Mar 23): Flutter Project Init + Auth + Navigation Shell**
+*Theme: Get the app skeleton running with real auth*
+
+**Track A — Flutter:**
+* [ ] **Initialize Flutter project** (`vici-app/` in parent directory or monorepo)
+  * [ ] `flutter create vici_app` — Material 3, minimum iOS 16 / Android API 26
+  * [ ] State management: Riverpod 2 (or Bloc — decide)
+  * [ ] HTTP client: Dio (interceptors for JWT refresh)
+  * [ ] Routing: GoRouter (deep linking ready)
+  * [ ] Secure storage: `flutter_secure_storage` for JWT tokens
+  * [ ] Project structure: `lib/core/`, `lib/features/`, `lib/shared/`
+
+* [ ] **Auth flow**
+  * [ ] Login screen (email + password → `POST /auth/login`)
+  * [ ] Register screen (name + email + password → `POST /auth/register`)
+  * [ ] JWT stored in secure storage, auto-injected via Dio interceptor
+  * [ ] Auto-login on app launch if token exists + valid (`GET /auth/me`)
+  * [ ] Logout → clear token → navigate to login
+
+* [ ] **Navigation shell**
+  * [ ] Bottom nav: Home | Work | Agent | Community | Settings
+  * [ ] AppBar with user name + notification bell (`GET /notifications/unread-count`)
+  * [ ] Skeleton/shimmer loading states for all screens
+
+**Track B — Backend:**
+* [ ] **Tavily search swap** (same as before)
+  * [ ] Install `tavily` npm package, add `TAVILY_API_KEY` to `.env.example`
+  * [ ] Replace DuckDuckGo in `web.tool.ts` → Tavily `search_depth=advanced`
+  * [ ] Keep tool name `web_search` — no prompt changes needed
+
+---
+
+### **Day 22 (Mar 24): Home Feed + Goal Creation Flow**
+*Theme: The first screens a user sees — make them compelling*
+
+**Track A — Flutter:**
+* [ ] **Home screen**
+  * [ ] Fetch `GET /home` → render cards by priority
+  * [ ] Card types: `focus_task`, `agent_approval`, `goal_progress`, `deadline_warning`, `velocity_behind`, `agent_running`, `agent_completed`, `behavioral_insight`
+  * [ ] Pull-to-refresh
+  * [ ] Quick actions on cards: "Complete", "Approve", "Snooze"
+  * [ ] Empty state: "Create your first goal" CTA
+
+* [ ] **Goal creation (SSE streaming)**
+  * [ ] Text input → POST SSE to `/goals` (using `http` package + stream parsing)
+  * [ ] Show validation feedback in real-time (`validating` → `goal_created` → `token` stream → `done`)
+  * [ ] Handle validation errors: `GOAL_TOO_VAGUE` (show suggestions), `GOAL_NOT_FEASIBLE`, `QUOTA_EXCEEDED`
+  * [ ] On `done`: navigate to goal detail screen
+
+* [ ] **Notification badge**
+  * [ ] Real-time unread count from API
+  * [ ] Notification list screen (`GET /notifications`)
+  * [ ] Mark read on tap (`PATCH /notifications/:id/read`)
+
+**Track B — Backend:**
+* [ ] **Integration write tools** (`IntegrationWriterService` + `integration_write` agent tool)
+  * [ ] `google_calendar`: create event
+  * [ ] `github`: create issue
+  * [ ] `notion`: create page
+  * [ ] `linear`: create issue
+  * [ ] Risk tier 1 for all writes
+
+---
+
+### **Day 23 (Mar 25): Work Screen — Goals, Tasks, Habits**
+*Theme: The daily driver — where users spend most time*
+
+**Track A — Flutter:**
+* [ ] **Goals list screen**
+  * [ ] `GET /goals` → cards with domain icon, progress %, target date
+  * [ ] Status chips: active / completed / paused / abandoned
+  * [ ] Tap → goal detail (phases → milestones → tasks)
+
+* [ ] **Goal detail screen**
+  * [ ] Phase timeline (vertical) with milestone progress
+  * [ ] Complete milestone: `PATCH /goals/:goalId/milestones/:milestoneId/complete`
+  * [ ] Velocity indicator (from `GET /velocity/:goalId`): ahead / on track / behind
+
+* [ ] **Today's tasks screen**
+  * [ ] `GET /tasks/today` → task cards with priority, due time, type badge
+  * [ ] Swipe to complete (`PATCH /tasks/:id/complete`)
+  * [ ] Habit logging: tap habit → `POST /habits/:id/log`
+  * [ ] Habit streak counter (from `GET /habits/:id/logs`)
+  * [ ] Generate week tasks button (`POST /goals/:goalId/tasks/generate-week`)
+
+* [ ] **Task detail / edit**
+  * [ ] Edit title, priority, schedule (`PATCH /tasks/:id`)
+  * [ ] Reschedule to another day (`POST /tasks/:id/reschedule`)
+  * [ ] Delete task (`DELETE /tasks/:id`)
+
+**Track B — Backend:**
+* [ ] **Auto-verify tasks from integration data**
+  * [ ] `TasksService.autoVerifyFromIntegration(userId)` — called by `integration-sync`
+  * [ ] Strava: fuzzy-match activity to task + date → auto-complete
+  * [ ] GitHub: match PR/commits to coding tasks → auto-complete
+  * [ ] Migration: `auto_verified_at`, `verification_source` columns on tasks
+
+---
+
+### **Day 24 (Mar 26): Agent Screen + Real-Time WebSocket**
+*Theme: Users see VICI working and can interact with it*
+
+**Track A — Flutter:**
+* [ ] **Agent sessions list**
+  * [ ] `GET /agentic/sessions` → session cards (status, task summary, tokens used, turns)
+  * [ ] Status badges: running / completed / suspended / failed
+
+* [ ] **Agent session detail (real-time)**
+  * [ ] Connect to WebSocket `/ws` (Socket.io client for Flutter: `socket_io_client`)
+  * [ ] Listen to `agent:{userId}` room events:
+    * `agent_started` → show "Working on..." header
+    * `agent_tool_call` → animate tool name + params
+    * `agent_tool_result` → show success/fail chip
+    * `agent_artifact_created` → render artifact card
+    * `agent_completed` → show report + artifacts
+    * `agent_failed` → show error
+  * [ ] Approval flow: `agent_approval_required` → show tool name + params → Approve / Reject buttons
+    * Approve: `POST /agentic/sessions/:id/approve`
+    * Reject: `POST /agentic/sessions/:id/reject`
+
+* [ ] **Ask VICI (capture + agent trigger)**
+  * [ ] Floating action button → text input (or voice)
+  * [ ] `POST /capture` → classify → show proposal
+  * [ ] `POST /capture/confirm` → auto-queue agent or create task
+  * [ ] Animated "VICI is thinking..." state while agent runs
+
+* [ ] **Artifact viewer**
+  * [ ] Render markdown documents (using `flutter_markdown`)
+  * [ ] Code blocks with syntax highlighting
+  * [ ] Share / export button
+
+**Track B — Backend:**
+* [ ] **Security hardening**
+  * [ ] `sanitizeWebContent()` — strip injection patterns from web_fetch results
+  * [ ] Rate limiting: `@nestjs/throttler` (30/min auth, 10/min agent)
+  * [ ] Token budget enforcement mid-session (abort gracefully if exceeded)
+
+---
+
+### **Day 25 (Mar 27): Native Integrations — Apple Health + Strava + Google Calendar**
+*Theme: The phone becomes the data source — zero-effort tracking*
+
+**Track A — Flutter (native SDKs):**
+* [ ] **Apple Health / Google Fit integration**
+  * [ ] `health` package (pub.dev) — request permissions for: steps, workouts, distance, sleep
+  * [ ] Background sync: on app launch + hourly background fetch (`workmanager` package)
+  * [ ] `POST /tasks/:id/complete` with `verification_source: 'apple_health'` when workout matches task
+  * [ ] Display health data on fitness goal detail (steps today, workouts this week)
+
+* [ ] **Strava deep integration**
+  * [ ] OAuth flow via in-app browser (`url_launcher` → callback via deep link)
+  * [ ] Show Strava activities on fitness goal detail screen
+  * [ ] "Auto-verified by Strava" badge on completed tasks
+
+* [ ] **Google Calendar native**
+  * [ ] OAuth flow → show calendar events inline on Work screen
+  * [ ] "Available focus hours today" on Home screen
+  * [ ] When plan-week creates scheduled blocks → also create Google Calendar events
+
+* [ ] **Integration settings screen**
+  * [ ] Grid of integration providers with connect/disconnect toggle
+  * [ ] Last synced timestamp
+  * [ ] Scopes granted
+
+**Track B — Backend:**
+* [ ] **Google Calendar write-back**
+  * [ ] `CalendarService.syncFromGoogle(userId)` — replace mock with real data
+  * [ ] `plan-week` creates real Google Calendar events for connected users
+  * [ ] Reshuffling engine reads real calendar (falls back to mock)
+
+---
+
+### **Day 26 (Mar 28): Community Screen + Push Notifications**
+*Theme: Social features + VICI reaches you outside the app*
+
+**Track A — Flutter:**
+* [ ] **Community screen**
+  * [ ] Matching: `GET /matches/suggestions` → match cards with skill overlap, accept/reject
+  * [ ] Connections: `GET /matches/connections` → list with DM button
+  * [ ] Cohorts: `GET /cohorts/mine` → cohort cards, tap → channel list
+  * [ ] Circle chat: real-time messaging via WebSocket
+  * [ ] @vici mention in chat → triggers VICI response (streamed via WS)
+
+* [ ] **Push notifications (FCM + APNs)**
+  * [ ] `firebase_messaging` package — request permission on first launch
+  * [ ] Store FCM token on backend (`POST /auth/device-token` — new endpoint)
+  * [ ] Backend sends push via Firebase Admin SDK for:
+    * Agent needs approval
+    * Daily brief ready
+    * Task auto-verified by integration
+    * Goal deadline approaching
+    * Match suggestion
+  * [ ] Tap notification → deep link to relevant screen (GoRouter)
+
+* [ ] **Backend: Push notification service**
+  * [ ] `NotificationPushService` — wraps Firebase Admin SDK
+  * [ ] `device_tokens` table migration (user_id, fcm_token, platform, created_at)
+  * [ ] Wire into existing notification creation flow (fire-and-forget push after DB insert)
+
+---
+
+### **Day 27 (Mar 29): Settings + GitHub Integration + Behavioral Insights**
+*Theme: Power user features + developer demo path*
+
+**Track A — Flutter:**
+* [ ] **Settings screen**
+  * [ ] Profile editing (name, email)
+  * [ ] Agent permissions toggles (email, code, web, file, task_write)
+  * [ ] Token budget display (used today / daily limit) — `GET /agentic/budget`
+  * [ ] Integration grid (connect / disconnect / status)
+  * [ ] Notification preferences (push on/off per type)
+  * [ ] Logout button
+
+* [ ] **GitHub integration flow**
+  * [ ] OAuth via in-app browser → callback deep link
+  * [ ] Show recent commits/PRs on coding goal detail
+  * [ ] "Auto-verified by GitHub" badge on completed tasks
+
+* [ ] **Behavioral insights (profile screen)**
+  * [ ] `GET /behavioral/profile` → display:
+    * Preferred productive hours (bar chart)
+    * Skip hours / skip days
+    * Habit streaks (heatmap or calendar view)
+    * Velocity baseline
+  * [ ] "VICI noticed you're most productive at..." insight card on Home
+
+**Track B — Backend:**
+* [ ] **Proactive intelligence v1**
+  * [ ] Daily brief includes: integration data, velocity alerts, behavioral insights
+  * [ ] Brief creates recommended tasks when < 3 tasks exist for today
+  * [ ] Milestone slip → auto-reshuffle suggestion + push notification
+  * [ ] Nudge frequency capping: max 2/day/user
+
+---
+
+### **Day 28 (Mar 30): Polish + Edge Cases + Email Notifications**
+*Theme: The app feels finished, not half-baked*
+
+**Track A — Flutter:**
+* [ ] **UI polish pass**
+  * [ ] Consistent typography, spacing, colors (Material 3 theme)
+  * [ ] Loading states: shimmer on every screen
+  * [ ] Error states: retry buttons, offline banner
+  * [ ] Empty states: illustrations + CTAs on every list
+  * [ ] Animations: page transitions, card reveal, completion confetti
+  * [ ] Dark mode support
+
+* [ ] **Edge cases**
+  * [ ] No internet → cached last-known state + "Offline" banner
+  * [ ] Token expired mid-session → auto-refresh or redirect to login
+  * [ ] Agent run takes > 30s → show progress, not spinner
+  * [ ] Goal with 0 milestones → show "Generating..." state
+
+* [ ] **Onboarding flow (first launch)**
+  * [ ] 3 swipe-through screens: "Set Goals", "VICI Executes", "Track Progress"
+  * [ ] After register → prompt to create first goal + connect one integration
+  * [ ] Skip button available
+
+**Track B — Backend:**
+* [ ] **Email notification system** (Resend)
+  * [ ] HTML templates: daily brief, deadline alert, auto-verification success, agent approval
+  * [ ] Unsubscribe per notification type (link in email footer)
+  * [ ] Wire into existing NotificationService (fire-and-forget after DB insert)
+
+* [ ] **Notion + Linear deep integration**
+  * [ ] Notion: bidirectional task status sync
+  * [ ] Linear: bidirectional issue status sync
+  * [ ] Agent can write to both via `integration_write` tool
+
+---
+
+### **Day 29 (Mar 31): E2E Testing + Demo Data + TestFlight/Play Store Prep**
+*Theme: Everything works together, reliably, on a real phone*
+
+* [ ] **E2E integration tests (backend)**
+  * [ ] Test: create goal → breakdown → generate tasks → agent executes → integration verifies → brief reports
+  * [ ] Test: OAuth flow → connect Strava → activity logged → task auto-completed
+  * [ ] Test: Calendar connected → plan-week → real events created
+  * [ ] Test: proactive nudge fires → push notification sent → user taps → agent runs
+
+* [ ] **Flutter integration tests**
+  * [ ] Auth flow: register → login → home loads
+  * [ ] Goal creation: type goal → SSE streams → phases appear
+  * [ ] Task completion: swipe → API call → home feed updates
+  * [ ] Agent flow: ask VICI → session starts → WebSocket events render
+
+* [ ] **Demo data seed script**
+  * [ ] `POST /admin/seed-demo` — creates 1 demo user with:
+    * 3 goals (half marathon, build SaaS, learn ML) with 4 weeks of history
+    * Pre-populated tasks, habit logs, behavioral profile
+    * Fake integration data (Strava activities, GitHub commits)
+    * Velocity graphs trending up, agent session history, daily briefs
+  * [ ] Demo password: configurable via env var
+
+* [ ] **TestFlight / Play Console**
+  * [ ] iOS: Archive build → upload to App Store Connect → TestFlight internal testing
+  * [ ] Android: Build APK/AAB → upload to Play Console → internal testing track
+  * [ ] App icon, splash screen, app name ("VICI") configured
+
+---
+
+### **Day 30 (Apr 1): Deploy + Pitch Prep — v0.0 Ready**
+*Theme: It's live, it works on a phone, it tells a compelling story*
+
+* [ ] **Railway production deploy (backend)**
+  * [ ] All env vars configured (Supabase, Redis, Anthropic, OpenAI, Tavily, Resend, AWS, Firebase)
+  * [ ] Health check passing, custom domain configured
+  * [ ] BullMQ cron jobs running (daily brief, velocity, behavioral, integration sync)
+  * [ ] Supabase migrations all applied to production DB
+
+* [ ] **App on demo phones**
+  * [ ] TestFlight build installed on 2+ iPhones
+  * [ ] APK sideloaded on 1 Android (or Play Store internal track)
+  * [ ] Demo account pre-seeded with rich data
+
+* [ ] **Pitch demo flow (rehearsed on phone)**
+  * [ ] 1. Open app → sign in (demo account with 4 weeks of data)
+  * [ ] 2. Home feed: velocity chart, today's tasks, behavioral insight card
+  * [ ] 3. Create "Run a half marathon" goal → watch AI break it down live
+  * [ ] 4. Show Strava connected → task auto-verified → "verified by Strava" badge
+  * [ ] 5. Ask VICI: "Create a training plan for my marathon" → watch agent work in real-time
+  * [ ] 6. Show artifact: full training plan document
+  * [ ] 7. GitHub connected → coding goal → commits auto-verify milestones
+  * [ ] 8. Community tab → matching → "meet someone training for the same race"
+  * [ ] 9. Settings → integrations grid → "connect your tools, VICI does the rest"
+
+* [ ] **Known limitations documented (honest, for pitch Q&A)**
+  * [ ] Proactive intelligence quality — agent is reactive more than anticipatory (the next polish phase)
+  * [ ] No calling capability yet (planned: Twilio/Vapi)
+  * [ ] No Slack/Discord integration yet (planned: webhook bots)
+  * [ ] Single-user focus — team/enterprise features are post-v0.0
+  * [ ] App Store submission pending (TestFlight only for now)
+
+---
+
+## **🔮 Post-v0.0 (After April 1) — Proactive Intelligence + Scale**
+
+*Only remaining work after the sprint — proactive quality + expansion:*
+
+* [ ] **Proactive intelligence quality** — the core polish phase
+  * [ ] Silent learning: observe what tasks users skip/complete, adapt recommendations
+  * [ ] Friction detection: 3 skipped tasks in a row → auto-reshuffle + empathetic nudge
+  * [ ] Context-aware timing: nudge at behavioral-optimal hours
+  * [ ] Cross-goal intelligence: "Your coding velocity dropped — your fitness streak is strong. Consider a rest day."
+* [ ] **Calling capability** — Twilio/Vapi for voice check-ins and accountability calls
+* [ ] **Perplexity Sonar** — `perplexity_search` tool for research synthesis domains
+* [ ] **Google Maps Places API** — `local_search` tool for location-based tasks
+* [ ] **Slack / Discord bots** — push VICI to where teams already live
+* [ ] **Multi-user collaboration** — shared goals, cohort execution tracking
+* [ ] **Advanced analytics** — correlations (sleep → productivity), predictive velocity, churn risk
+* [ ] **E2EE** — end-to-end encryption for circle messages (stubs in place)
+* [ ] **App Store submission** — full review process for iOS + Android public listing
+* [ ] **AWS ECS migration** — Terraform prepared, zero-downtime cutover when scale demands

@@ -1,4 +1,166 @@
+// ── Meta-prompt architecture (Stage 1-3) ─────────────────────────────────────
+
+/** Stage 1: task category used to select the right domain planner prompt */
+export type TaskCategory =
+  // Specific domains — each has a focused planner prompt
+  | 'RESEARCH_SYNTHESIS'       // find/synthesize knowledge from multiple sources
+  | 'DOCUMENT_CREATION'        // write documents, reports, plans, essays
+  | 'EMAIL_COMMUNICATION'      // draft/send emails and messages
+  | 'CODE_AND_DATA'            // write/run code, scripts, data pipelines
+  | 'GOAL_AND_TASK_MGMT'       // update tasks, log progress, track milestones
+  | 'MEDIA_AND_CONTENT'        // analyze images/charts, create social/media content
+  | 'FILE_AND_SEARCH'          // read/extract from files, targeted web search
+  | 'INTEGRATION_ACTION'       // sync with GitHub, Strava, Calendar, Notion, Linear
+  | 'SCHEDULING_PLANNING'      // calendar blocking, daily/weekly planning, prioritization
+  | 'LEARNING_EDUCATION'       // study plans, exam prep, courses, language learning
+  | 'HEALTH_FITNESS'           // training plans, workout logging, recovery, nutrition
+  | 'DATA_ANALYSIS_REPORT'     // analytics, business metrics, KPIs, dashboards
+  // Catch-all — used when no specific domain matches
+  | 'GENERAL';                 // first-principles generalist planner
+
+/** Agentic value — how much tool-based work the agent can do beyond chatbot-level output */
+export type AgenticValue = 'high' | 'medium' | 'low';
+
+/** Stage 2: structured execution brief produced by the domain planner (o4-mini).
+ *  Injected as the executor's dynamic system prompt — replaces the static buildAgenticSystemPrompt. */
+export interface ExecutionBrief {
+  category: TaskCategory;
+  strategy: string;         // 2-3 sentences: approach to take
+  primary_tools: string[];  // tool names to prioritize
+  avoid_tools: string[];    // tool names to skip
+  output_spec: {
+    format: 'document' | 'email' | 'code' | 'data' | 'answer' | 'action' | 'recommended_tasks';
+    quality_bar: string;     // what "done" looks like
+    success_criteria: string; // measurable success signal
+  };
+  tone: string;             // execution tone (terse / thorough / conversational)
+  constraints: string[];    // hard guardrails
+  domain_context: string;   // relevant domain knowledge in 1-2 sentences
+  estimated_turns: number;  // expected LLM turns
+}
+
+/**
+ * Integration capability map — defines what the agent CAN DO with each integration.
+ * This is the source of truth for dynamic capability awareness.
+ * When new integrations are added, add their capabilities here.
+ */
+export const INTEGRATION_CAPABILITIES: Record<string, {
+  label: string;
+  capabilities: string[];
+  agentic_boost: string; // what this integration upgrades from 'low' to 'high' agentic value
+}> = {
+  gmail: {
+    label: 'Gmail',
+    capabilities: [
+      'Read user emails to find action items and deadlines',
+      'Draft emails for user review (send requires approval)',
+      'Parse email threads for context',
+    ],
+    agentic_boost: 'Email-related tasks: draft replies, extract action items, follow up on threads',
+  },
+  github: {
+    label: 'GitHub',
+    capabilities: [
+      'Track commits, PRs, and issues',
+      'Infer milestone completion from commit messages',
+      'Monitor code velocity and detect stalls',
+    ],
+    agentic_boost: 'Code progress tracking: auto-detect task completion from commits/PRs',
+  },
+  strava: {
+    label: 'Strava',
+    capabilities: [
+      'Read actual workout data (distance, pace, heart rate)',
+      'Auto-mark training milestones from logged activities',
+      'Detect pace drops, overtraining signals, missed workouts',
+    ],
+    agentic_boost: 'Fitness tasks: pull real workout data instead of generic advice',
+  },
+  garmin: {
+    label: 'Garmin',
+    capabilities: [
+      'Read training load, VO2 max, recovery time',
+      'Adjust training plans based on physiological data',
+      'Detect overtraining risk from device metrics',
+    ],
+    agentic_boost: 'Fitness tasks: use real physiological data for plan adjustments',
+  },
+  google_calendar: {
+    label: 'Google Calendar',
+    capabilities: [
+      'Read existing events to find free time',
+      'Block focus time around meetings',
+      'Detect scheduling conflicts and overloaded days',
+    ],
+    agentic_boost: 'Scheduling tasks: use real calendar data instead of generic time advice',
+  },
+  notion: {
+    label: 'Notion',
+    capabilities: [
+      'Import goals and tasks from Notion databases',
+      'Bi-directional sync (VICI ↔ Notion)',
+      'Parse Notion pages for action items',
+    ],
+    agentic_boost: 'Task management: sync real Notion data instead of creating from scratch',
+  },
+  linear: {
+    label: 'Linear',
+    capabilities: [
+      'Sync VICI goals with Linear issues',
+      'Track sprint progress and velocity',
+      'Auto-update task status from issue changes',
+    ],
+    agentic_boost: 'Engineering tasks: sync real sprint/issue data from Linear',
+  },
+  overleaf: {
+    label: 'Overleaf',
+    capabilities: [
+      'Track word count and section completion',
+      'Auto-commit drafts at milestones',
+      'Detect writing stalls and suggest focus areas',
+    ],
+    agentic_boost: 'Academic writing: track real writing progress instead of generic advice',
+  },
+  slack: {
+    label: 'Slack',
+    capabilities: [
+      'Post goal progress updates to channels',
+      'Create tasks from Slack messages',
+      'Send daily standup summaries',
+    ],
+    agentic_boost: 'Team coordination: post real updates, extract tasks from conversations',
+  },
+  spotify: {
+    label: 'Spotify',
+    capabilities: [
+      'Detect music practice sessions from listening history',
+      'Track music production goal progress',
+    ],
+    agentic_boost: 'Music goals: auto-detect practice from listening data',
+  },
+  apple_health: {
+    label: 'Apple Health',
+    capabilities: [
+      'Read steps, weight, workouts, sleep data',
+      'Auto-track fitness milestones from health data',
+      'Detect recovery needs from sleep/HR patterns',
+    ],
+    agentic_boost: 'Fitness/health tasks: use real biometric data for plan adjustments',
+  },
+  stripe: {
+    label: 'Stripe',
+    capabilities: [
+      'Track MRR and revenue milestones',
+      'Detect churn spikes and revenue drops',
+      'Auto-complete financial goal milestones',
+    ],
+    agentic_boost: 'Business tasks: use real revenue data instead of projections',
+  },
+};
+
 // ── Intent + Planning types (Phase A-C) ──────────────────────────────────────
+
+export type UserRole = 'student' | 'professional' | 'researcher' | 'founder' | 'athlete' | 'creator' | 'general';
 
 export type DeliverableFormat =
   | 'document'
@@ -20,6 +182,7 @@ export interface TaskIntent {
   required_capabilities: string[];
   estimated_complexity: TaskComplexity;
   domain?: string;
+  user_role?: UserRole;
 }
 
 /** A single node in the task execution graph */
@@ -179,6 +342,9 @@ export interface AgenticPermissions {
   file_access_enabled: boolean;
   task_write_enabled: boolean;
   calendar_enabled: boolean;
+  enabled_integrations: string[];   // e.g. ['gmail', 'github', 'strava', 'linear']
+  integration_configs: Record<string, unknown>; // per-integration config (webhook URLs, etc.)
+  user_role: UserRole;              // inferred or user-set role
   sender_email?: string;
   sender_name?: string;
   daily_token_budget: number;
@@ -210,6 +376,16 @@ export interface AgentSessionRow {
   total_tokens_used: number;
   turns_used: number;
   error_message?: string;
+  /** Constitution-style outcome summary — shown to user on session completion. */
+  completion_report?: string;
+  /** Number of user follow-up replies sent to this session. */
+  reply_count: number;
+  /** Timestamp of the most recent reply. */
+  last_reply_at?: string;
+  /** True if user has replied at least once (interactive session). */
+  is_interactive: boolean;
+  /** Metadata captured at session completion: start_hour, tool_sequence. */
+  session_metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -303,7 +479,6 @@ export interface SandboxExecutionOptions {
   language: 'python' | 'node';
   code: string;
   input_file_urls?: Array<{ name: string; url: string }>;
-  output_upload_url?: string;
 }
 
 export interface SandboxOutputFile {
@@ -341,11 +516,22 @@ export interface DailyExecutionJobData {
   triggeredAt: string;
 }
 
+export interface ChainedTask {
+  title: string;
+  description?: string | null;
+  task_type: string;
+  agentPrompt: string; // pre-built prompt for this task
+  isFinal?: boolean;   // true → synthesis report task; false → silent pipeline step
+}
+
 export interface AgentRunJobData {
-  sessionId: string;
+  sessionId?: string; // optional — processor creates one if absent (e.g. triggered from GoalsController)
   userId: string;
   task: string;
   triggeredAt: string;
+  goalId?: string; // passed when triggered from goal creation
+  chainedTasks?: ChainedTask[]; // remaining tasks to queue after this one completes
+  goalTitle?: string; // used when queuing next chained task
 }
 
 // ── WebSocket events ──────────────────────────────────────────────────────────
@@ -381,6 +567,7 @@ export interface TaskExecutionProgress {
   artifacts?: AgentArtifact[];
   totalTokensUsed?: number;
   turnsUsed?: number;
+  report?: string; // consolidated execution report (markdown)
 }
 
 // ── CRUD payloads ─────────────────────────────────────────────────────────────
@@ -423,6 +610,8 @@ export interface AgentContext {
   taskId?: string;
   permissions: AgenticPermissions;
   agentEmailHandle?: string; // e.g. "rudra" → sends from rudra@assistant.vici.to
+  enabledIntegrations?: string[]; // e.g. ['gmail', 'github', 'strava']
+  userRole?: UserRole;
 }
 
 // ── Tool registry row ─────────────────────────────────────────────────────────

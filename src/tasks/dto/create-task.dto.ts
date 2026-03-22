@@ -2,6 +2,7 @@ import {
   IsString,
   IsOptional,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsBoolean,
@@ -43,6 +44,18 @@ export class CreateTaskDto {
   @IsOptional()
   @IsUUID()
   parent_task_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  cohort_id?: string;
+
+  @IsOptional()
+  @IsIn(['personal', 'cohort', 'agent', 'system'])
+  source?: string;
+
+  @IsOptional()
+  @IsUUID()
+  blocking_task_id?: string;
 
   @IsOptional()
   @IsInt()
@@ -100,6 +113,10 @@ export class CreateTaskDto {
 
   @IsOptional()
   @IsBoolean()
+  is_recommended?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   auto_verify_enabled?: boolean;
 
   @IsOptional()
@@ -122,7 +139,7 @@ export class UpdateTaskDto {
   description?: string;
 
   @IsOptional()
-  @IsEnum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE'])
+  @IsEnum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE', 'CANCELLED'])
   status?: string;
 
   @IsOptional()

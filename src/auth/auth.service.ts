@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase/supabase.service.js';
+import { EmailService } from '../email/email.service.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { AuthUser } from './interfaces/auth-user.interface.js';
@@ -19,6 +20,7 @@ export class AuthService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly config: ConfigService,
+    private readonly email: EmailService,
   ) {}
 
   async register(dto: RegisterDto): Promise<{ user: AuthUser }> {
@@ -90,6 +92,31 @@ export class AuthService {
     await this.supabase.admin
       .from('public_profiles')
       .insert({ user_id: authUser.id });
+
+    // 5. Send welcome email (fire-and-forget — don't fail registration if email fails)
+    setImmediate(() => {
+      void this.email
+        .sendEmail({
+          to: dto.email,
+          subject: `Welcome to VICI, ${dto.name.split(' ')[0]}!`,
+          text: [
+            `Hey ${dto.name.split(' ')[0]},`,
+            '',
+            `Welcome to VICI — your AI execution partner.`,
+            '',
+            `Your agent email handle is ${agentEmailHandle}@assistant.vici.to. ` +
+              `This is how VICI sends emails on your behalf when you ask it to.`,
+            '',
+            `To get started: open the app and capture your first goal. VICI will break it ` +
+              `down into a week-by-week plan and immediately start researching what you need to get started.`,
+            '',
+            `— The VICI team`,
+          ].join('\n'),
+        })
+        .catch((err: unknown) => {
+          this.logger.warn(`Welcome email failed for ${dto.email}: ${String(err)}`);
+        });
+    });
 
     return {
       user: {

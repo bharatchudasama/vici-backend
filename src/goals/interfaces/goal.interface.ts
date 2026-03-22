@@ -79,7 +79,7 @@ export interface GoalRow {
   subdomain: string | null;
   target_date: string;
   start_date: string;
-  status: 'active' | 'completed' | 'paused' | 'abandoned';
+  status: 'draft' | 'active' | 'completed' | 'paused' | 'abandoned';
   proposed_reshuffle_json: unknown | null;
   last_reshuffle_at: string | null;
   stagnation_flagged_at: string | null;
@@ -115,6 +115,9 @@ export interface MilestoneRow {
   effort_score: number;
   estimated_duration_minutes: number;
   energy_level_required: 'low' | 'medium' | 'high' | null;
+  executor: 'agent' | 'user' | 'habit' | null;
+  produces: string | null;
+  requires: string | null;
   week_number: number | null;
   week_start_date: string | null;
   week_end_date: string | null;

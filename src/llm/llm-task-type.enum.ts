@@ -13,6 +13,8 @@ export enum LlmTaskType {
   // ── Tier 1: Micro-logic (OpenAI gpt-4o-mini, often max_tokens:1) ──────────
   MEMORY_DENSITY_GATE = 'MEMORY_DENSITY_GATE', // "1" = store, "0" = discard
   INTENT_CLASSIFY = 'INTENT_CLASSIFY', // classify user intent
+  TASK_CLASSIFY = 'TASK_CLASSIFY', // meta-prompt stage 1: classify task into TaskCategory (gpt-4o-mini)
+  CAPTURE_CLASSIFY = 'CAPTURE_CLASSIFY', // universal capture: classify + propose (task/goal/habit/agent)
   NUDGE_TEXT = 'NUDGE_TEXT', // short motivational nudge
   SKILL_LEVEL_EVAL = 'SKILL_LEVEL_EVAL', // evaluate milestone → integer skill jump (1-10)
   MILESTONE_PRIORITY_RANK = 'MILESTONE_PRIORITY_RANK', // rank milestones by domain-specific importance
@@ -43,8 +45,16 @@ export enum LlmTaskType {
   DISCOVERY_QUERY = 'DISCOVERY_QUERY', // expand capability query into search terms
   PLAYBOOK_GENERATE = 'PLAYBOOK_GENERATE', // summarize winning tool sequence
 
-  // ── Agentic planning (Tier 3/4 Anthropic — deep reasoning) ───────────────
-  GRAPH_PLAN = 'GRAPH_PLAN', // task → DAG of nodes with capabilities
+  // ── Agentic planning (OpenAI o4-mini — reasoning) ────────────────────────
+  GRAPH_PLAN = 'GRAPH_PLAN', // task → DAG of nodes with capabilities (o4-mini)
+  AGENT_PROMPT_PLAN = 'AGENT_PROMPT_PLAN', // milestone → precise execution brief for agent (o4-mini)
+  EXECUTION_REPORT = 'EXECUTION_REPORT', // synthesize completed session into one report (gpt-4o-mini)
+
+  // ── Vision: image/plot analysis (OpenAI gpt-4o) ──────────────────────────
+  IMAGE_ANALYSIS = 'IMAGE_ANALYSIS', // analyze charts/plots/photos from artifacts
+
+  // ── Behavioral synthesis (gpt-4o-mini, Tier 2) ───────────────────────────
+  BEHAVIORAL_SYNTHESIS = 'BEHAVIORAL_SYNTHESIS', // behavioral_profiles → Mem0 natural-language facts
 
   // ── Embeddings (OpenAI text-embedding-3-small) ───────────────────────────
   EMBEDDING = 'EMBEDDING', // memory retrieval & similarity matching

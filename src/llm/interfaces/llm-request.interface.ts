@@ -70,6 +70,12 @@ export interface LlmCompletionRequest {
   systemPrompt?: string;
   /** Defaults to 2048. Use 1 for density-gating prompts. */
   maxTokens?: number;
+  /**
+   * When true, sets response_format: {type:'json_object'} on OpenAI calls.
+   * Guarantees the response is valid JSON — eliminates markdown-fence wrapping.
+   * No-op for Anthropic (Anthropic doesn't support this parameter).
+   */
+  jsonMode?: boolean;
 }
 
 /**
@@ -81,6 +87,7 @@ export interface LlmStreamRequest {
   taskType: LlmTaskType;
   userMessage: string;
   systemPrompt?: string;
+  maxTokens?: number;
 }
 
 /** Internal routing config resolved by LlmRouterService. */

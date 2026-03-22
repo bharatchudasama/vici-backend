@@ -7,7 +7,9 @@ export type MemorySourceType =
   | 'habit_logged'
   | 'milestone'
   | 'profile_update'
-  | 'integration_sync';
+  | 'integration_sync'
+  | 'agent_session'
+  | 'behavioral_synthesis';
 
 export interface ExtractedFact {
   content: string;

@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { SupabaseService } from '../../../supabase/supabase.service.js';
 import { AgentToolProvider, tagTool } from '../agent-tool.decorator.js';
-import { textResult, errorResult } from '../agent-tool.types.js';
+import { artifactResult, textResult, errorResult } from '../agent-tool.types.js';
 import type { AgentTool } from '../agent-tool.types.js';
-import type { AgentContext } from '../../interfaces/agentic.interface.js';
+import type { AgentContext, AgentArtifact } from '../../interfaces/agentic.interface.js';
 
 @Injectable()
 @AgentToolProvider({ category: 'file', optional: false })
@@ -87,13 +88,13 @@ export class FileTool {
     return {
       name: 'file_write',
       description:
-        'Write text content to a file in Supabase Storage (agentic-outputs bucket).',
+        'Write text content to a file in Supabase Storage (agentic-outputs bucket). Returns a download URL.',
       inputSchema: {
         type: 'object',
         properties: {
           filename: {
             type: 'string',
-            description: 'Filename to save (e.g., report.md)',
+            description: 'Filename to save (e.g., report.md, data.csv)',
           },
           content: { type: 'string', description: 'Text content to write' },
           mime_type: {
@@ -117,7 +118,10 @@ export class FileTool {
         const content = params['content'] as string;
         const mimeType =
           (params['mime_type'] as string | undefined) ?? 'text/plain';
-        const storagePath = `${context.userId}/${context.sessionId}/${Date.now()}-${filename}`;
+        // Use a stable, goal-scoped path so repeated writes upsert the same file
+        // instead of creating duplicate timestamped versions.
+        const scope = context.goalId ?? context.sessionId;
+        const storagePath = `${context.userId}/projects/${scope}/${filename}`;
 
         try {
           const blob = new Blob([content], { type: mimeType });
@@ -135,7 +139,35 @@ export class FileTool {
             return errorResult(`file_write failed: ${error.message}`);
           }
 
-          return textResult(`File saved to storage path: ${storagePath}`);
+          // Generate a 1-hour signed download URL immediately
+          const { data: signed } = await supabase.admin.storage
+            .from('agentic-outputs')
+            .createSignedUrl(storagePath, 3600);
+
+          const downloadUrl = signed?.signedUrl ?? null;
+
+          // Return as a 'file' artifact so the UI can render a download button
+          const artifact: AgentArtifact = {
+            id: randomUUID(),
+            type: 'file' as AgentArtifact['type'],
+            title: filename,
+            content: downloadUrl ?? storagePath,
+            metadata: {
+              storage_path: storagePath,
+              download_url: downloadUrl,
+              filename,
+              mime_type: mimeType,
+              size: uint8.length,
+            },
+            created_at: new Date().toISOString(),
+          };
+
+          return artifactResult(
+            artifact,
+            downloadUrl
+              ? `File saved. Download: ${downloadUrl}`
+              : `File saved to: ${storagePath}`,
+          );
         } catch (err) {
           return errorResult(`file_write failed: ${(err as Error).message}`);
         }
@@ -147,13 +179,18 @@ export class FileTool {
     const supabase = this.supabase;
     return {
       name: 'file_list',
-      description: "List files in the user's upload directory.",
+      description:
+        "List files in the user's storage. " +
+        "By default lists both project files (agentic-outputs/projects/) and uploads (user-files/uploads/). " +
+        "Pass prefix='projects/{goalId}' to list files saved by a specific goal's tasks.",
       inputSchema: {
         type: 'object',
         properties: {
           prefix: {
             type: 'string',
-            description: 'Sub-directory prefix to list (optional)',
+            description:
+              "Sub-directory prefix to list (optional). " +
+              "Use 'projects/{goalId}' to find files saved by previous tasks for this goal.",
           },
         },
         required: [],
@@ -165,22 +202,49 @@ export class FileTool {
         params: Record<string, unknown>,
         context: AgentContext,
       ) {
-        const prefix = (params['prefix'] as string | undefined)
-          ? `${context.userId}/${params['prefix'] as string}`
-          : `${context.userId}/uploads`;
+        const customPrefix = params['prefix'] as string | undefined;
 
         try {
-          const { data, error } = await supabase.admin.storage
-            .from('user-files')
-            .list(prefix);
+          const results: string[] = [];
 
-          if (error) {
-            return errorResult(`file_list failed: ${error.message}`);
+          if (customPrefix) {
+            // Custom prefix — search both buckets
+            const agenticPrefix = `${context.userId}/${customPrefix}`;
+            const userPrefix = `${context.userId}/${customPrefix}`;
+
+            const [agenticRes, userRes] = await Promise.all([
+              supabase.admin.storage.from('agentic-outputs').list(agenticPrefix),
+              supabase.admin.storage.from('user-files').list(userPrefix),
+            ]);
+
+            for (const f of agenticRes.data ?? []) {
+              results.push(`agentic-outputs:${agenticPrefix}/${f.name}`);
+            }
+            for (const f of userRes.data ?? []) {
+              results.push(`user-files:${userPrefix}/${f.name}`);
+            }
+          } else {
+            // Default: list project outputs + user uploads
+            const projectPrefix = `${context.userId}/projects`;
+            const uploadsPrefix = `${context.userId}/uploads`;
+
+            const [agenticRes, userRes] = await Promise.all([
+              supabase.admin.storage.from('agentic-outputs').list(projectPrefix),
+              supabase.admin.storage.from('user-files').list(uploadsPrefix),
+            ]);
+
+            for (const f of agenticRes.data ?? []) {
+              results.push(`agentic-outputs:${projectPrefix}/${f.name}`);
+            }
+            for (const f of userRes.data ?? []) {
+              results.push(`user-files:${uploadsPrefix}/${f.name}`);
+            }
           }
 
-          const files = (data ?? []).map((f) => `${prefix}/${f.name}`);
           return textResult(
-            files.length ? files.join('\n') : 'No files found.',
+            results.length
+              ? results.join('\n')
+              : 'No files found. Use execute_code to download/generate data.',
           );
         } catch (err) {
           return errorResult(`file_list failed: ${(err as Error).message}`);

@@ -13,6 +13,7 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
+import { buildIntegrationEventPrompt } from './utils/integration-event-prompt.util.js';
 import { InjectQueue } from '@nestjs/bull';
 import * as Bull from 'bull';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard.js';
@@ -116,6 +117,7 @@ export class AgenticController {
       userId: user.id,
       task: body.task,
       triggeredAt: new Date().toISOString(),
+      goalId: body.goal_id,
     };
 
     const job = await this.proactiveQueue.add('agent-run', jobData, {
@@ -136,12 +138,25 @@ export class AgenticController {
 
   // ── Sessions ────────────────────────────────────────────────────────────────
 
+  @Post('sessions/cancel-all')
+  @HttpCode(HttpStatus.OK)
+  async cancelAllSessions(@CurrentUser() user: AuthUser) {
+    const cancelled = await this.agentState.cancelAll(user.id);
+    return { cancelled, message: `${cancelled} session(s) cancelled` };
+  }
+
   @Get('sessions')
   async listSessions(
     @CurrentUser() user: AuthUser,
     @Query('limit') limit?: string,
+    @Query('goal_id') goalId?: string,
+    @Query('date') date?: string,
   ) {
-    return this.agentState.listForUser(user.id, limit ? parseInt(limit) : 20);
+    return this.agentState.listForUser(
+      user.id,
+      limit ? parseInt(limit) : 50,
+      { goalId, date },
+    );
   }
 
   @Get('sessions/:id')
@@ -153,6 +168,153 @@ export class AgenticController {
     if (session.user_id !== user.id)
       throw new NotFoundException('Session not found');
     return session;
+  }
+
+  /**
+   * GET /agentic/documents
+   * Returns all document artifacts from the user's recent sessions, newest first.
+   * Each entry includes the session_id so the client can deep-link to the session.
+   */
+  @Get('documents')
+  async listDocuments(
+    @CurrentUser() user: AuthUser,
+    @Query('limit') limit?: string,
+  ) {
+    const sessions = await this.agentState.listForUser(user.id, limit ? parseInt(limit) : 50);
+    const docs: Array<{
+      artifact_id: string;
+      session_id: string;
+      title: string;
+      content: string;
+      doc_type: string;
+      created_at: string;
+    }> = [];
+
+    for (const session of sessions as Array<{ id: string; artifacts?: unknown[] }>) {
+      for (const artifact of (session.artifacts ?? []) as Array<{
+        id: string;
+        type: string;
+        title: string;
+        content: string;
+        metadata?: Record<string, unknown>;
+        created_at: string;
+      }>) {
+        if (artifact.type === 'document') {
+          docs.push({
+            artifact_id: artifact.id,
+            session_id: session.id,
+            title: artifact.title,
+            content: artifact.content,
+            doc_type: (artifact.metadata?.['doc_type'] as string | undefined) ?? 'other',
+            created_at: artifact.created_at,
+          });
+        }
+      }
+    }
+
+    // Already sorted newest-first by listForUser; keep order
+    return { documents: docs, total: docs.length };
+  }
+
+  /**
+   * GET /agentic/sessions/:id/documents
+   * Returns document artifacts from a single session.
+   */
+  @Get('sessions/:id/documents')
+  async getSessionDocuments(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+  ) {
+    const session = await this.agentState.findById(sessionId);
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
+
+    const docs = (session.artifacts ?? [])
+      .filter((a) => (a as { type: string }).type === 'document')
+      .map((a) => {
+        const artifact = a as {
+          id: string;
+          title: string;
+          content: string;
+          metadata?: Record<string, unknown>;
+          created_at: string;
+        };
+        return {
+          artifact_id: artifact.id,
+          title: artifact.title,
+          content: artifact.content,
+          doc_type: (artifact.metadata?.['doc_type'] as string | undefined) ?? 'other',
+          created_at: artifact.created_at,
+        };
+      });
+
+    return { documents: docs, session_id: sessionId };
+  }
+
+  /**
+   * GET /agentic/sessions/:id/files
+   * Returns all files produced by this session with fresh signed download URLs.
+   * Sources:
+   *   1. Artifacts of type 'file' (from file_write tool)
+   *   2. Artifacts of type 'code' with metadata.output_files (from sandbox)
+   */
+  @Get('sessions/:id/files')
+  async getSessionFiles(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+  ) {
+    const session = await this.agentState.findById(sessionId);
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
+
+    const files: Array<{
+      filename: string;
+      download_url: string | null;
+      storage_path: string | null;
+      size?: number;
+      mime_type?: string;
+      source: 'file_write' | 'sandbox';
+    }> = [];
+
+    for (const artifact of session.artifacts ?? []) {
+      const meta = artifact.metadata as Record<string, unknown> | undefined;
+
+      // file_write artifacts
+      if (artifact.type === 'file' && meta?.['storage_path']) {
+        const storagePath = meta['storage_path'] as string;
+        const { data } = await this.supabase.admin.storage
+          .from('agentic-outputs')
+          .createSignedUrl(storagePath, 3600);
+
+        files.push({
+          filename: (meta['filename'] as string | undefined) ?? artifact.title,
+          download_url: data?.signedUrl ?? null,
+          storage_path: storagePath,
+          size: meta['size'] as number | undefined,
+          mime_type: meta['mime_type'] as string | undefined,
+          source: 'file_write',
+        });
+      }
+
+      // sandbox output files embedded in code artifact metadata
+      if (artifact.type === 'code' && Array.isArray(meta?.['output_files'])) {
+        for (const f of meta['output_files'] as string[]) {
+          const storagePath = `${user.id}/${sessionId}/${f}`;
+          const { data } = await this.supabase.admin.storage
+            .from('agentic-outputs')
+            .createSignedUrl(storagePath, 3600);
+
+          files.push({
+            filename: f,
+            download_url: data?.signedUrl ?? null,
+            storage_path: storagePath,
+            source: 'sandbox',
+          });
+        }
+      }
+    }
+
+    return { files };
   }
 
   @Post('sessions/:id/approve')
@@ -182,6 +344,66 @@ export class AgenticController {
     return { status: 'resuming', sessionId };
   }
 
+  /**
+   * POST /agentic/sessions/:id/reply
+   * Append a user follow-up message to a completed session and re-run the agent.
+   * Only allowed on completed sessions (prevents race conditions on running sessions).
+   */
+  @Post('sessions/:id/reply')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async replyToSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+    @Body() body: { message: string },
+  ) {
+    if (!body.message?.trim())
+      throw new BadRequestException('message is required');
+
+    const session = await this.agentState.findById(sessionId);
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
+    if (session.status !== 'completed') {
+      throw new BadRequestException(
+        `Can only reply to completed sessions (status: ${session.status})`,
+      );
+    }
+
+    // Append user reply to messages and mark as interactive
+    const updatedMessages = [
+      ...(session.messages as unknown[]),
+      { role: 'user', content: body.message.trim() },
+    ];
+
+    await this.agentState.update(sessionId, {
+      status: 'running',
+      messages: updatedMessages,
+      reply_count: (session.reply_count ?? 0) + 1,
+      last_reply_at: new Date().toISOString(),
+      is_interactive: true,
+    });
+
+    // Queue the agent to resume with the new message
+    const jobData: AgentRunJobData = {
+      sessionId,
+      userId: user.id,
+      task: body.message.trim(),
+      triggeredAt: new Date().toISOString(),
+    };
+
+    const job = await this.proactiveQueue.add('agent-run', jobData, {
+      attempts: 2,
+      backoff: { type: 'fixed', delay: 5000 },
+      removeOnComplete: 50,
+      removeOnFail: 200,
+    });
+
+    return {
+      status: 'queued',
+      sessionId,
+      jobId: String(job.id),
+    };
+  }
+
   @Post('sessions/:id/reject')
   @HttpCode(HttpStatus.OK)
   async rejectSession(
@@ -201,6 +423,26 @@ export class AgenticController {
     void this.agentRunner.resume(sessionId, user.id, 'rejected', body.reason);
 
     return { status: 'resuming', sessionId };
+  }
+
+  @Post('sessions/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  async cancelSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+  ) {
+    const session = await this.agentState.findById(sessionId);
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
+    const cancellable = ['pending', 'running', 'suspended'];
+    if (!cancellable.includes(session.status)) {
+      throw new BadRequestException(
+        `Session cannot be cancelled (status: ${session.status})`,
+      );
+    }
+
+    await this.agentState.update(sessionId, { status: 'cancelled' });
+    return { status: 'cancelled', sessionId };
   }
 
   // ── Tools ───────────────────────────────────────────────────────────────────
@@ -475,6 +717,9 @@ export class AgenticController {
       'task_write_enabled',
       'calendar_enabled',
       'daily_token_budget',
+      'enabled_integrations',  // ['github', 'strava', 'linear', ...]
+      'integration_configs',   // per-integration config (webhook URLs, tokens)
+      'user_role',             // student | professional | researcher | founder | athlete | creator | general
     ];
 
     const patch: Record<string, unknown> = {
@@ -504,4 +749,105 @@ export class AgenticController {
     if (error) throw new BadRequestException(error.message);
     return data;
   }
+
+  // ── Integration Events ──────────────────────────────────────────────────────
+
+  /**
+   * POST /agentic/integrations/event
+   *
+   * Receives a structured integration event and triggers the agent to handle it.
+   * This is the entry point for all integration webhooks (GitHub, Strava, Linear, etc.)
+   *
+   * The agent will:
+   * 1. Parse the event into a contextual task prompt
+   * 2. Use the appropriate tools (mark_task_complete, mark_milestone_complete,
+   *    update_goal_progress) to act on the event
+   * 3. Surface the result in the next daily brief
+   *
+   * Example events:
+   * - github.push: { integration: 'github', event: 'push', data: { commit_message: '...', repo: '...' } }
+   * - strava.activity: { integration: 'strava', event: 'activity_created', data: { distance_km: 10.5, type: 'Run' } }
+   * - linear.issue_closed: { integration: 'linear', event: 'issue_closed', data: { title: '...', issue_id: '...' } }
+   */
+  @Post('integrations/event')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async handleIntegrationEvent(
+    @CurrentUser() user: AuthUser,
+    @Body()
+    body: {
+      integration: string;   // 'github' | 'strava' | 'linear' | 'slack' | etc.
+      event: string;          // event type from the integration
+      data: Record<string, unknown>; // event payload
+      goal_id?: string;      // optional: associate with a specific goal
+    },
+  ) {
+    if (!body.integration || !body.event) {
+      throw new BadRequestException('integration and event are required');
+    }
+
+    // Build a structured task prompt from the integration event
+    // The agent will interpret this and take the appropriate actions
+    const taskPrompt = buildIntegrationEventPrompt(
+      body.integration,
+      body.event,
+      body.data,
+      body.goal_id,
+    );
+
+    // Create agentic task row
+    const agenticTask = await this.agenticService.create({
+      user_id: user.id,
+      goal_id: body.goal_id,
+      task_type: 'generic',
+      classification: 'FULL_EXECUTE',
+      status: 'pending',
+      input_data: {
+        integration: body.integration,
+        event: body.event,
+        data: body.data,
+        task: taskPrompt,
+      },
+    });
+
+    // Create agent session
+    const session = await this.agentState.createSession({
+      userId: user.id,
+      triggerType: 'scheduled',
+      triggerData: {
+        integration: body.integration,
+        event: body.event,
+        triggeredAt: new Date().toISOString(),
+      },
+      agenticTaskId: agenticTask.agentic_task_id,
+    });
+
+    await this.agenticService.update(agenticTask.agentic_task_id, {
+      status: 'executing',
+    });
+
+    const jobData: AgentRunJobData = {
+      sessionId: session.id,
+      userId: user.id,
+      task: taskPrompt,
+      triggeredAt: new Date().toISOString(),
+      goalId: body.goal_id,
+    };
+
+    const job = await this.proactiveQueue.add('agent-run', jobData, {
+      attempts: 2,
+      backoff: { type: 'fixed', delay: 5000 },
+      removeOnComplete: 50,
+      removeOnFail: 200,
+    });
+
+    return {
+      status: 'queued',
+      sessionId: session.id,
+      agenticTaskId: agenticTask.agentic_task_id,
+      jobId: String(job.id),
+      integration: body.integration,
+      event: body.event,
+    };
+  }
 }
+

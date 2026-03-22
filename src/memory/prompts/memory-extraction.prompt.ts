@@ -9,15 +9,21 @@
  * NOT on every chat message.
  */
 
-export const MEMORY_EXTRACTION_SYSTEM = `You are VICI's memory extractor. Your job is to extract atomic, ultra-compressed facts from user events that help VICI build a deep, accurate model of this person over time.
+export const MEMORY_EXTRACTION_SYSTEM = `You are VICI's memory extractor. Extract atomic facts that help build a deep model of WHO THE USER IS as a person — their identity, capabilities, context, and life circumstances.
+
+ONLY extract facts about the USER AS A PERSON:
+✅ VALID: "studying ml at iit bombay", "runs 3x/week at 12min/mile", "aws saa exam target june 2026", "prefers morning work blocks", "goal: phd thesis dec 2026", "lost 5kg may 2026"
+❌ REJECT: anything about what the agent did, tools used, documents created, session results, artifact names, turn counts, or task outputs
+❌ REJECT: "created literature review document", "used arxiv_search tool", "agent completed study plan", "session had 7 turns"
+❌ REJECT: generic facts that don't differentiate this person ("user wants to improve", "user is motivated")
+
+Test: Would this fact still help model this person in 6 months? If no → reject.
 
 Rules:
 - Extract maximum 5 facts. Extract fewer if fewer are meaningful.
-- Each fact must be ultra-compressed (max 10 words): "lost 5kg may 2026", "mentored by prof. bharti", "studying ml at iit bombay", "goal: phd thesis dec 2026"
+- Ultra-compressed (max 10 words): "mentored by prof. bharti", "studying ml at iit bombay"
 - Lowercase, no punctuation unless needed for clarity
-- Resolve pronouns where obvious from context
-- Do NOT extract filler, sentiment, or facts that don't help model the user long-term
-- Do NOT extract facts that are already generic/obvious (e.g. "user wants to be healthy")
+- If source_type is "agent_session" or "profile_update" containing tool/artifact/session language → extract NOTHING, return {"facts":[]}
 
 Tier classification:
 - core: identity facts, relationships, major milestones, long-term patterns, career/education anchors. Never expire.

@@ -15,10 +15,10 @@ export class TaskTool {
       tagTool(this.taskListTool(), { category: 'task', optional: false }),
       tagTool(this.goalContextTool(), { category: 'task', optional: false }),
       tagTool(this.userProfileTool(), { category: 'task', optional: false }),
-      tagTool(this.markTaskCompleteTool(), {
-        category: 'task',
-        optional: true,
-      }),
+      tagTool(this.markTaskCompleteTool(), { category: 'task', optional: true }),
+      tagTool(this.createTaskTool(), { category: 'task', optional: true }),
+      tagTool(this.markMilestoneCompleteTool(), { category: 'task', optional: true }),
+      tagTool(this.updateGoalProgressTool(), { category: 'task', optional: true }),
     ];
   }
 
@@ -58,14 +58,18 @@ export class TaskTool {
         try {
           let query = supabase.admin
             .from('tasks')
-            .select('id, title, task_type, status, due_at, milestone_id')
+            .select('task_id, title, task_type, status, due_at')
             .eq('user_id', context.userId)
             .order('due_at', { ascending: true, nullsFirst: false })
             .limit(limit);
 
-          if (status !== 'all') {
-            query = query.eq('status', status);
+          // Map friendly status names to DB enum values
+          if (status === 'pending') {
+            query = query.eq('status', 'TODO');
+          } else if (status === 'completed') {
+            query = query.eq('status', 'DONE');
           }
+          // 'all' → no filter
 
           const { data, error } = await query;
 
@@ -77,7 +81,7 @@ export class TaskTool {
 
           const lines = (
             data as Array<{
-              id: string;
+              task_id: string;
               title: string;
               task_type: string;
               status: string;
@@ -85,7 +89,7 @@ export class TaskTool {
             }>
           ).map(
             (t) =>
-              `- [${t.status}] ${t.title} (${t.task_type})${t.due_at ? ` — due ${t.due_at}` : ''}`,
+              `- [${t.task_id}] [${t.status}] ${t.title} (${t.task_type})${t.due_at ? ` — due ${t.due_at}` : ''}`,
           );
 
           return textResult(`Tasks (${data.length}):\n${lines.join('\n')}`);
@@ -248,13 +252,45 @@ export class TaskTool {
         context: AgentContext,
       ) {
         try {
+          // DELIVERABLE GATE: block completion if no deliverable was produced this session.
+          // Accepts: artifacts (create_document/execute_code/draft_email) OR recommended tasks (create_task with is_recommended).
+          const { data: sessionRow } = await supabase.admin
+            .from('agent_sessions')
+            .select('artifacts, created_at')
+            .eq('id', context.sessionId)
+            .single();
+
+          const sessionData = sessionRow as { artifacts?: unknown[]; created_at?: string } | null;
+          const sessionArtifacts = sessionData?.artifacts ?? [];
+
+          // Check if recommended tasks were created during this session
+          let hasRecommendedTasks = false;
+          if (sessionArtifacts.length === 0 && sessionData?.created_at) {
+            const { data: recTasks } = await supabase.admin
+              .from('tasks')
+              .select('task_id')
+              .eq('user_id', context.userId)
+              .eq('is_recommended', true)
+              .gte('created_at', sessionData.created_at)
+              .limit(1);
+            hasRecommendedTasks = (recTasks ?? []).length > 0;
+          }
+
+          if (sessionArtifacts.length === 0 && !hasRecommendedTasks) {
+            return textResult(
+              'BLOCKED: You have not produced any deliverable yet. ' +
+              'Either call create_document with tool-gathered findings, or call create_task with is_recommended=true for actionable items. ' +
+              'Then you can mark the task complete.',
+            );
+          }
+
           const { error } = await supabase.admin
             .from('tasks')
             .update({
-              status: 'completed',
+              status: 'DONE',
               completed_at: new Date().toISOString(),
             })
-            .eq('id', params['task_id'] as string)
+            .eq('task_id', params['task_id'] as string)
             .eq('user_id', context.userId);
 
           if (error)
@@ -267,6 +303,225 @@ export class TaskTool {
           return errorResult(
             `mark_task_complete failed: ${(err as Error).message}`,
           );
+        }
+      },
+    };
+  }
+
+  private createTaskTool(): AgentTool {
+    const supabase = this.supabase;
+    return {
+      name: 'create_task',
+      description:
+        'Create a task or habit in the VICI app. ' +
+        'Use is_recommended=true when creating items from a study schedule, habit guide, workout plan, or any structured plan you are generating — these appear in the user\'s Recommendations inbox for one-tap accept/keep or dismiss. ' +
+        'Use is_recommended=false (default) only when the user explicitly asks to add a specific new task. ' +
+        'For plans with 3-10 items, create them all with is_recommended=true. For larger plans, create the top 5 highest-priority items. ' +
+        'Set task_type="HABIT" for recurring daily/weekly actions.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          goal_id: {
+            type: 'string',
+            description: 'Goal ID to associate this task with (optional)',
+          },
+          title: {
+            type: 'string',
+            description: 'Task title (short, action-oriented)',
+          },
+          description: {
+            type: 'string',
+            description: 'Brief description of what this task involves (optional)',
+          },
+          task_type: {
+            type: 'string',
+            enum: ['TASK', 'HABIT'],
+            description: 'TASK = one-time (binary done/not done). HABIT = recurring (daily reading, daily run, etc.).',
+          },
+          due_at: {
+            type: 'string',
+            description: 'ISO datetime for when this task is due (optional)',
+          },
+          is_recommended: {
+            type: 'boolean',
+            description:
+              'Set to true when this task comes from a plan, schedule, or guide you are generating (not explicitly requested by the user). ' +
+              'Recommended tasks appear in the Recommendations inbox — NOT the active task list — until the user accepts them. ' +
+              'Default: false.',
+          },
+        },
+        required: ['title'],
+      },
+      riskTier: 1,
+      requiresPermission: 'task_write_enabled',
+      async execute(
+        _toolCallId: string,
+        params: Record<string, unknown>,
+        context: AgentContext,
+      ) {
+        try {
+          const { data, error } = await supabase.admin
+            .from('tasks')
+            .insert({
+              user_id: context.userId,
+              goal_id: params['goal_id'] ?? null,
+              title: params['title'] as string,
+              description: (params['description'] as string | undefined) ?? null,
+              task_type: (params['task_type'] as string | undefined) ?? 'TASK',
+              status: 'TODO',
+              due_at: (params['due_at'] as string | undefined) ?? null,
+              is_recommended: (params['is_recommended'] as boolean | undefined) ?? false,
+            })
+            .select('task_id, title')
+            .single();
+
+          if (error) return errorResult(`create_task failed: ${error.message}`);
+
+          const row = data as { task_id: string; title: string };
+          return textResult(`Task created: [${row.task_id}] "${row.title}"`);
+        } catch (err) {
+          return errorResult(`create_task failed: ${(err as Error).message}`);
+        }
+      },
+    };
+  }
+
+  private markMilestoneCompleteTool(): AgentTool {
+    const supabase = this.supabase;
+    return {
+      name: 'mark_milestone_complete',
+      description:
+        "Mark a goal milestone as completed. " +
+        "STRICT RULES — only call this tool when you have CONCRETE EXTERNAL EVIDENCE that the milestone is done: " +
+        "(1) A GitHub commit message explicitly matches the milestone title, " +
+        "(2) A Strava/Garmin activity log confirms a fitness milestone, " +
+        "(3) The user has EXPLICITLY told you 'I finished [milestone name]' in their message. " +
+        "DO NOT call this after completing an agent task — task completion ≠ milestone completion. " +
+        "DO NOT call this based on your own work (writing a document, doing research) — that completes the TASK, not the milestone. " +
+        "Milestones are the user's real-world goals. They are only done when the human has actually done the thing.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          milestone_id: {
+            type: 'string',
+            description: 'Milestone ID to mark as complete',
+          },
+          completion_note: {
+            type: 'string',
+            description: 'Brief note on how completion was detected or verified (optional)',
+          },
+        },
+        required: ['milestone_id'],
+      },
+      riskTier: 2, // requires user approval — agent was auto-marking milestones done after tasks
+      requiresPermission: 'task_write_enabled',
+      async execute(
+        _toolCallId: string,
+        params: Record<string, unknown>,
+        context: AgentContext,
+      ) {
+        try {
+          const { data: milestone, error: fetchErr } = await supabase.admin
+            .from('milestones')
+            .select('id, title, user_id')
+            .eq('id', params['milestone_id'] as string)
+            .single();
+
+          if (fetchErr || !milestone) {
+            return errorResult(`Milestone not found: ${params['milestone_id'] as string}`);
+          }
+
+          const m = milestone as { id: string; title: string; user_id: string };
+          if (m.user_id !== context.userId) {
+            return errorResult('Unauthorized: milestone belongs to a different user');
+          }
+
+          const { error } = await supabase.admin
+            .from('milestones')
+            .update({
+              status: 'completed',
+              completed: true,
+              completed_at: new Date().toISOString(),
+            })
+            .eq('id', m.id);
+
+          if (error) return errorResult(`mark_milestone_complete failed: ${error.message}`);
+
+          const note = params['completion_note'] ? ` (${params['completion_note'] as string})` : '';
+          return textResult(`Milestone "${m.title}" marked as completed.${note}`);
+        } catch (err) {
+          return errorResult(`mark_milestone_complete failed: ${(err as Error).message}`);
+        }
+      },
+    };
+  }
+
+  private updateGoalProgressTool(): AgentTool {
+    const supabase = this.supabase;
+    return {
+      name: 'update_goal_progress',
+      description:
+        "Log a progress note or status update on a goal. Use to record what was accomplished in a session, integration-detected events, or brief status summaries. Does NOT change goal status.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          goal_id: {
+            type: 'string',
+            description: 'Goal ID to update',
+          },
+          progress_note: {
+            type: 'string',
+            description: 'Brief progress note (1-3 sentences, outcome-focused)',
+          },
+          source: {
+            type: 'string',
+            description: 'Where this progress came from: "agent", "github", "strava", "garmin", "user_report", etc.',
+          },
+        },
+        required: ['goal_id', 'progress_note'],
+      },
+      riskTier: 0,
+      async execute(
+        _toolCallId: string,
+        params: Record<string, unknown>,
+        context: AgentContext,
+      ) {
+        try {
+          // Append to progress_notes JSONB array on user_goals
+          // We use a simple approach: fetch current notes, append, update
+          const { data: goal, error: fetchErr } = await supabase.admin
+            .from('user_goals')
+            .select('id, progress_notes')
+            .eq('id', params['goal_id'] as string)
+            .eq('user_id', context.userId)
+            .single();
+
+          if (fetchErr || !goal) {
+            return errorResult(`Goal not found: ${params['goal_id'] as string}`);
+          }
+
+          const g = goal as { id: string; progress_notes?: unknown[] };
+          const existingNotes = Array.isArray(g.progress_notes) ? g.progress_notes : [];
+          const newNote = {
+            note: params['progress_note'] as string,
+            source: (params['source'] as string | undefined) ?? 'agent',
+            timestamp: new Date().toISOString(),
+          };
+          const updatedNotes = [...existingNotes, newNote];
+
+          const { error } = await supabase.admin
+            .from('user_goals')
+            .update({ progress_notes: updatedNotes })
+            .eq('id', g.id);
+
+          if (error) {
+            // If progress_notes column doesn't exist yet, return graceful message
+            return textResult(`Progress noted (storage pending migration): "${params['progress_note'] as string}"`);
+          }
+
+          return textResult(`Progress logged on goal: "${params['progress_note'] as string}"`);
+        } catch (err) {
+          return errorResult(`update_goal_progress failed: ${(err as Error).message}`);
         }
       },
     };

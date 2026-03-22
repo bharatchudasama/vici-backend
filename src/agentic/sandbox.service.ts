@@ -19,11 +19,19 @@ interface LambdaResponse {
   body: string;
 }
 
+interface SandboxOutputFileRaw {
+  name: string;
+  size: number;
+  content_b64: string | null;
+  mime_type: string;
+  too_large?: boolean;
+}
+
 interface SandboxLambdaBody {
   stdout: string;
   stderr: string;
   exit_code: number;
-  output_files?: Array<{ name: string; size: number }>;
+  output_files?: SandboxOutputFileRaw[];
   error?: string;
 }
 
@@ -126,45 +134,42 @@ export class SandboxService implements OnModuleInit {
 
     const startTime = Date.now();
 
-    // Generate pre-signed download URLs for any input files stored in Supabase
+    // Generate pre-signed download URLs for any input files stored in Supabase.
+    // Checks agentic-outputs first (files written by file_write), then user-files (uploaded by user).
     const inputFileUrls: Array<{ name: string; url: string }> = [];
     if (options.input_file_paths?.length) {
       for (const path of options.input_file_paths) {
-        const { data, error } = await this.supabase.admin.storage
-          .from('user-files')
-          .createSignedUrl(path, 3600);
+        let signedUrl: string | null = null;
 
-        if (error || !data) {
-          throw new Error(
-            `Failed to sign input URL for ${path}: ${error?.message}`,
-          );
+        // Try agentic-outputs bucket first (file_write saves here)
+        const { data: agenticData } = await this.supabase.admin.storage
+          .from(AGENTIC_OUTPUTS_BUCKET)
+          .createSignedUrl(path, 3600);
+        if (agenticData?.signedUrl) {
+          signedUrl = agenticData.signedUrl;
+        } else {
+          // Fall back to user-files bucket (user uploads)
+          const { data: userData, error: userError } =
+            await this.supabase.admin.storage
+              .from('user-files')
+              .createSignedUrl(path, 3600);
+          if (userError || !userData) {
+            throw new Error(`File not found in storage: ${path}`);
+          }
+          signedUrl = userData.signedUrl;
         }
 
         const fileName = path.split('/').pop() ?? path;
-        inputFileUrls.push({ name: fileName, url: data.signedUrl });
+        inputFileUrls.push({ name: fileName, url: signedUrl });
       }
     }
 
-    // Output path prefix in the agentic-outputs bucket
     const outputPrefix = `${userId}/${goalId}/outputs/${Date.now()}`;
-
-    // Generate a pre-signed upload URL for the Lambda to PUT output files
-    const { data: uploadUrlData, error: uploadError } =
-      await this.supabase.admin.storage
-        .from(AGENTIC_OUTPUTS_BUCKET)
-        .createSignedUploadUrl(outputPrefix);
-
-    if (uploadError || !uploadUrlData) {
-      throw new Error(
-        `Failed to create output upload URL: ${uploadError?.message}`,
-      );
-    }
 
     const payload: SandboxExecutionOptions = {
       language: options.language,
       code: options.code,
       input_file_urls: inputFileUrls,
-      output_upload_url: uploadUrlData.signedUrl,
     };
 
     const lambdaResult = await this.invokeLambda<SandboxLambdaBody>(
@@ -181,22 +186,53 @@ export class SandboxService implements OnModuleInit {
 
     const body: SandboxLambdaBody = JSON.parse(lambdaResult.body);
 
-    // Generate signed download URLs for each output file
+    // Upload base64-encoded output files to Supabase and generate download URLs
     const outputFiles: SandboxOutputFile[] = [];
     for (const file of body.output_files ?? []) {
-      // Lambda uploads to {output_upload_url}/{filename} per index.py line 86
       const storagePath = `${outputPrefix}/${file.name}`;
 
-      const { data: signedData } = await this.supabase.admin.storage
-        .from(AGENTIC_OUTPUTS_BUCKET)
-        .createSignedUrl(storagePath, 3600);
+      if (file.too_large || !file.content_b64) {
+        // File was too large to include in Lambda response — report without download URL
+        outputFiles.push({
+          name: file.name,
+          size: file.size,
+          storage_path: storagePath,
+          download_url: undefined,
+        });
+        this.logger.warn(`Output file ${file.name} (${file.size} bytes) exceeded 4MB limit — no download link`);
+        continue;
+      }
 
-      outputFiles.push({
-        name: file.name,
-        size: file.size,
-        storage_path: storagePath,
-        download_url: signedData?.signedUrl,
-      });
+      try {
+        const fileBuffer = Buffer.from(file.content_b64, 'base64');
+
+        const { error: uploadErr } = await this.supabase.admin.storage
+          .from(AGENTIC_OUTPUTS_BUCKET)
+          .upload(storagePath, fileBuffer, {
+            contentType: file.mime_type,
+            upsert: true,
+          });
+
+        if (uploadErr) {
+          this.logger.warn(`Failed to upload ${file.name}: ${uploadErr.message}`);
+          outputFiles.push({ name: file.name, size: file.size, storage_path: storagePath, download_url: undefined });
+          continue;
+        }
+
+        const { data: signedData } = await this.supabase.admin.storage
+          .from(AGENTIC_OUTPUTS_BUCKET)
+          .createSignedUrl(storagePath, 3600);
+
+        outputFiles.push({
+          name: file.name,
+          size: file.size,
+          storage_path: storagePath,
+          download_url: signedData?.signedUrl,
+        });
+      } catch (err) {
+        this.logger.warn(`Error processing output file ${file.name}: ${(err as Error).message}`);
+        outputFiles.push({ name: file.name, size: file.size, storage_path: storagePath, download_url: undefined });
+      }
     }
 
     const executionTime = Date.now() - startTime;
@@ -325,10 +361,9 @@ export class SandboxService implements OnModuleInit {
 
   /** Security: reject code with dangerous patterns before sending to Lambda. */
   private isCodeSafe(code: string): boolean {
+    // NOTE: urllib.request, requests, and http.client are ALLOWED — Lambda has
+    // internet access and agents need these to fetch real datasets (Kaggle, UCI, etc.)
     const PROHIBITED = [
-      /import requests/i,
-      /urllib\.request/i,
-      /http\.client/i,
       /os\.system\(/i,
       /eval\(/i,
       /__import__\(/i,
@@ -345,8 +380,8 @@ export class SandboxService implements OnModuleInit {
       }
     }
 
-    if (code.length > 10000) {
-      this.logger.warn('Blocked code: too long (>10K chars)');
+    if (code.length > 20000) {
+      this.logger.warn('Blocked code: too long (>20K chars)');
       return false;
     }
 

@@ -18,6 +18,12 @@ import { TasksModule } from './tasks/tasks.module.js';
 import { AgenticModule } from './agentic/agentic.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { EmailModule } from './email/email.module.js';
+import { CaptureModule } from './capture/capture.module.js';
+import { HomeModule } from './home/home.module.js';
+import { WebhookModule } from './webhooks/webhook.module.js';
+import { BehavioralModule } from './behavioral/behavioral.module.js';
+import { VelocityModule } from './velocity/velocity.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 
 @Module({
   imports: [
@@ -28,11 +34,20 @@ import { EmailModule } from './email/email.module.js';
       cache: true,
     }),
 
-    // ── Static demo UI: serves public/index.html at GET / ─────────────
-    ServeStaticModule.forRoot({
-      rootPath: join(__dirname, '..', 'public'),
-      exclude: ['/api/{*path}'],
-    }),
+    // ── Static files: public/ served at / (includes React app at /1/) ─
+    // Serve legacy demo HTML from /public root
+    ServeStaticModule.forRoot(
+      {
+        rootPath: join(__dirname, '..', 'public'),
+        exclude: ['/api/{*path}', '/app/{*path}'],
+      },
+      // Serve React webapp at /app/ with proper SPA fallback
+      {
+        rootPath: join(__dirname, '..', 'public', 'app'),
+        serveRoot: '/app',
+        exclude: ['/api/{*path}'],
+      },
+    ),
 
     // ── BullMQ root — Redis connection for all queues ─────────────────
     // Upstash requires explicit TLS options; parse rediss:// URL into ioredis options.
@@ -75,6 +90,12 @@ import { EmailModule } from './email/email.module.js';
     TasksModule,
     AgenticModule,
     AnalyticsModule,
+    CaptureModule,
+    HomeModule,
+    WebhookModule,
+    BehavioralModule,
+    VelocityModule,
+    IntegrationsModule,
   ],
   controllers: [AppController],
   providers: [],

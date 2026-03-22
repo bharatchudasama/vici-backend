@@ -100,6 +100,11 @@ export class AgentStateService {
       total_tokens_used: number;
       turns_used: number;
       error_message: string;
+      completion_report: string; // constitution-style outcome summary shown to user
+      reply_count: number;
+      last_reply_at: string;
+      is_interactive: boolean;
+      session_metadata: Record<string, unknown>;
     }>,
   ): Promise<AgentSessionRow> {
     const patch: Record<string, unknown> = {
@@ -120,6 +125,16 @@ export class AgentStateService {
       patch['turns_used'] = updates.turns_used;
     if (updates.error_message !== undefined)
       patch['error_message'] = updates.error_message;
+    if (updates.completion_report !== undefined)
+      patch['completion_report'] = updates.completion_report;
+    if (updates.reply_count !== undefined)
+      patch['reply_count'] = updates.reply_count;
+    if (updates.last_reply_at !== undefined)
+      patch['last_reply_at'] = updates.last_reply_at;
+    if (updates.is_interactive !== undefined)
+      patch['is_interactive'] = updates.is_interactive;
+    if (updates.session_metadata !== undefined)
+      patch['session_metadata'] = updates.session_metadata;
 
     const { data, error } = await this.supabase.admin
       .from('agent_sessions')
@@ -135,13 +150,30 @@ export class AgentStateService {
     return data as AgentSessionRow;
   }
 
-  async listForUser(userId: string, limit = 20): Promise<AgentSessionRow[]> {
-    const { data, error } = await this.supabase.admin
+  async listForUser(
+    userId: string,
+    limit = 20,
+    options?: { goalId?: string; date?: string },
+  ): Promise<AgentSessionRow[]> {
+    let query = this.supabase.admin
       .from('agent_sessions')
-      .select('*')
+      .select('id, user_id, trigger_type, trigger_data, status, artifacts, pending_approval, error_message, completion_report, turns_used, total_tokens_used, tool_call_history, reply_count, is_interactive, created_at, updated_at')
       .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(limit);
+      .order('created_at', { ascending: false });
+
+    // Filter by goal: trigger_data JSONB contains { goalId }
+    if (options?.goalId) {
+      query = query.contains('trigger_data', { goalId: options.goalId });
+    }
+
+    // Filter by date: sessions created on that calendar day (UTC)
+    if (options?.date) {
+      const dayStart = `${options.date}T00:00:00.000Z`;
+      const dayEnd = `${options.date}T23:59:59.999Z`;
+      query = query.gte('created_at', dayStart).lte('created_at', dayEnd);
+    }
+
+    const { data, error } = await query.limit(limit);
 
     if (error) {
       this.logger.error('listForUser failed', error);
@@ -157,5 +189,20 @@ export class AgentStateService {
       throw new NotFoundException(`Agent session not found: ${sessionId}`);
     }
     return this.update(sessionId, { status: 'cancelled' });
+  }
+
+  async cancelAll(userId: string): Promise<number> {
+    const { data, error } = await this.supabase.admin
+      .from('agent_sessions')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .in('status', ['pending', 'running', 'suspended'])
+      .select('id');
+
+    if (error) {
+      this.logger.error('cancelAll failed', error);
+      throw new Error(`cancelAll failed: ${error.message}`);
+    }
+    return (data ?? []).length;
   }
 }

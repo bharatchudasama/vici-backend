@@ -19,12 +19,25 @@ Analyze the user's goal and respond with ONLY a valid JSON object — no markdow
 
 VALIDATION RULES:
 
-1. CLARITY: Does the goal contain a clear Action and Measurable metric?
+1. CLARITY: Does the goal contain a clear Action and a specific, identifiable target?
    A timeframe is helpful but NOT required — the user may provide a deadline separately.
+   A measurable numeric metric is NOT required if the target itself is specific and unambiguous.
+
    - Clear: "Submit workshop paper on memory-efficient fine-tuning"
    - Clear: "Get promoted to Senior Engineer by year end"
    - Clear: "Lose 7kg in the next month"
-   - Vague: "get better at coding", "be healthier", "learn ML"
+   - Clear: "Prepare for UPSC Prelims and Mains 2027" → specific named exam + year = clear target
+   - Clear: "Pass the GMAT" → specific exam with known pass/fail outcome
+   - Clear: "Complete AWS Solutions Architect certification" → specific credential
+   - Clear: "Crack FAANG coding interview" → specific outcome
+   - Clear: "Learn Spanish to B2 level" → specific proficiency level
+   - Vague: "get better at coding" (which language? what level? for what purpose?)
+   - Vague: "be healthier" (no specific action or target)
+   - Vague: "study more" (no subject, no target)
+
+   KEY RULE: Any goal that names a SPECIFIC exam, certification, credential, competition, or
+   event is automatically CLEAR — the exam/event itself IS the measurable target.
+   "Prepare for X" where X is a specific exam/certification/event = always clear.
 
 2. FEASIBILITY: Only reject goals that are GENUINELY IMPOSSIBLE — violating physics, biology, or mathematics.
    Do NOT reject goals that are merely difficult, ambitious, or require extreme effort.

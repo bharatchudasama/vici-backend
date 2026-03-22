@@ -37,6 +37,20 @@ export class CircleController {
     return this.circleService.createGroup(user.id, dto);
   }
 
+  /**
+   * POST /api/v1/circles/dm
+   * Create or retrieve a direct 1:1 DM circle with another user (no match required).
+   * Body: { user_id: string }
+   */
+  @Post('dm')
+  @HttpCode(HttpStatus.OK)
+  createDirectDm(
+    @CurrentUser() user: AuthUser,
+    @Body('user_id') targetUserId: string,
+  ) {
+    return this.circleService.createDirectDm(user.id, targetUserId);
+  }
+
   /** GET /api/v1/circles/:id */
   @Get(':id')
   getById(

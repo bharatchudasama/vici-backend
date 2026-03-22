@@ -1,7 +1,7 @@
 import type { AgentTool, AgentToolResult } from '../tools/agent-tool.types.js';
 import type { AgentContext } from '../interfaces/agentic.interface.js';
 
-const DEFAULT_MAX_CHARS = 8000;
+const DEFAULT_MAX_CHARS = 4000; // was 8000 — halves accumulated web result tokens in history
 
 /**
  * wrapToolWithResultTruncation — clamp tool output to maxCharsPerBlock.

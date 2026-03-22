@@ -74,6 +74,11 @@ export class IntentParserService {
         ? (parsed.estimated_complexity as 1 | 2 | 3)
         : 2,
       domain: parsed.domain ?? 'general',
+      user_role: (['student', 'professional', 'researcher', 'founder', 'athlete', 'creator', 'general'] as const).includes(
+        parsed.user_role as 'student' | 'professional' | 'researcher' | 'founder' | 'athlete' | 'creator' | 'general',
+      )
+        ? (parsed.user_role as TaskIntent['user_role'])
+        : 'general',
     };
   }
 
@@ -86,6 +91,7 @@ export class IntentParserService {
       required_capabilities: [],
       estimated_complexity: 2,
       domain: 'general',
+      user_role: 'general' as const,
     };
   }
 

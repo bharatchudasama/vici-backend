@@ -13,6 +13,8 @@ import {
   Res,
   Logger,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import * as Bull from 'bull';
 import type { Response } from 'express';
 import { GoalsService } from './goals.service.js';
 import { CreateGoalDto } from './dto/create-goal.dto.js';
@@ -38,6 +40,7 @@ export class GoalsController {
     private readonly feedService: FeedService,
     private readonly cohortService: CohortService,
     private readonly supabase: SupabaseService,
+    @InjectQueue('proactive') private readonly proactiveQueue: Bull.Queue,
   ) {}
 
   /**
@@ -107,7 +110,7 @@ export class GoalsController {
 
     res.end();
 
-    // Fire-and-forget after stream closes: rebuild match profile + auto-post
+    // Fire-and-forget after stream closes: rebuild match profile + auto-post + agent research
     if (createdGoal && breakdown_done) {
       const goal = createdGoal;
       setImmediate(() => {
@@ -118,6 +121,69 @@ export class GoalsController {
               `rebuildProfile after goal create failed: ${String(err)}`,
             );
           });
+      });
+
+      // Trigger proactive agent research for the new goal.
+      // The agent will look up the goal's setup milestones (buy equipment, find courses, etc.)
+      // and provide specific, personalised recommendations immediately — not wait for morning brief.
+      setImmediate(() => {
+        void (async () => {
+          try {
+            // Fetch the goal's Phase 1 milestones to give the agent concrete tasks to research
+            const { data: phase1 } = await this.supabase.admin
+              .from('goal_phases')
+              .select('milestones(title)')
+              .eq('goal_id', goal.id)
+              .eq('phase_number', 1)
+              .maybeSingle();
+
+            const milestoneTitles: string[] = (
+              (phase1 as { milestones?: Array<{ title: string }> } | null)
+                ?.milestones ?? []
+            ).map((m) => m.title);
+
+            const milestoneList = milestoneTitles.length
+              ? milestoneTitles.map((t, i) => `${i + 1}. ${t}`).join('\n')
+              : '(no milestones yet)';
+
+            // Give the LLM planner the goal context and week-1 milestones — let it
+            // decide what kind of research or action is most useful. No hardcoded
+            // conditions: the planner knows the difference between "buy a piano",
+            // "study chapter 3", "set up a GitHub repo", and "schedule a meeting".
+            const researchTask = [
+              `I just set a new goal: "${goal.title}".`,
+              `Here are my Week 1 milestones:\n${milestoneList}`,
+              `Be my proactive execution partner. Look at each milestone and figure out`,
+              `what concrete help I need to actually get started. Decide for yourself what`,
+              `kind of research or action each milestone needs — don't ask me, just do it.`,
+              `Give me specific, actionable output I can act on immediately.`,
+            ].join(' ');
+
+            await this.proactiveQueue.add(
+              'agent-run',
+              {
+                userId: user.id,
+                task: researchTask,
+                goalId: goal.id,
+                triggeredAt: new Date().toISOString(),
+                // sessionId will be created by the queue processor
+              },
+              {
+                attempts: 2,
+                backoff: { type: 'fixed', delay: 3000 },
+                removeOnComplete: 50,
+                removeOnFail: 100,
+              },
+            );
+            this.logger.log(
+              `Queued proactive research agent for goal ${goal.id}`,
+            );
+          } catch (err) {
+            this.logger.warn(
+              `Failed to queue agent research for goal ${goal.id}: ${String(err)}`,
+            );
+          }
+        })();
       });
 
       // Auto-post if share_activity is true (check flag)
@@ -228,6 +294,29 @@ export class GoalsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.goalsService.findOneWithPhases(user.id, id);
+  }
+
+  /** GET /api/v1/goals/:id/stats — rich tracking stats for the goal dashboard */
+  @Get(':id/stats')
+  goalStats(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.goalsService.getGoalStats(user.id, id);
+  }
+
+  /**
+   * POST /api/v1/goals/:id/confirm
+   * Activates a draft goal once the user approves the generated plan.
+   * Changes status from 'draft' → 'active'.
+   */
+  @Post(':id/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmGoal(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.goalsService.confirmGoal(user.id, id);
   }
 
   /** PATCH /api/v1/goals/:id */

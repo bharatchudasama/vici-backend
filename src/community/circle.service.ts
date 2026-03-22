@@ -23,6 +23,50 @@ export class CircleService {
     private readonly notifications: NotificationService,
   ) {}
 
+  // ── Direct DM (no match required) ─────────────────────────────────────────
+
+  /**
+   * Create or retrieve a 1:1 DM circle between two users without requiring a match.
+   * Idempotent: returns the existing circle if one already exists between these two users.
+   */
+  async createDirectDm(
+    initiatorId: string,
+    targetId: string,
+  ): Promise<{ circle_id: string }> {
+    // Idempotency: look for an existing DM circle that contains both users
+    const { data: existing } = await this.supabase.admin.rpc(
+      'find_dm_circle',
+      { user_a: initiatorId, user_b: targetId },
+    );
+
+    if (existing) {
+      return { circle_id: existing as string };
+    }
+
+    // Create a new DM circle
+    const { data: circle, error } = await this.supabase.admin
+      .from('circles')
+      .insert({ is_dm: true, created_by: initiatorId })
+      .select('circle_id')
+      .single();
+
+    if (error || !circle) {
+      throw new BadRequestException(
+        `Failed to create DM: ${error?.message ?? 'unknown'}`,
+      );
+    }
+
+    const circleId = (circle as { circle_id: string }).circle_id;
+
+    // Add both users as members
+    await this.supabase.admin.from('circle_members').insert([
+      { circle_id: circleId, user_id: initiatorId },
+      { circle_id: circleId, user_id: targetId },
+    ]);
+
+    return { circle_id: circleId };
+  }
+
   // ── Match → DM Auto-Creation ───────────────────────────────────────────────
 
   /**

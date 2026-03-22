@@ -65,7 +65,8 @@ All prompts live in `src/llm/prompts/`. Edit the exported function in each file 
 
 | Constant | Value | Effect |
 |---|---|---|
-| `MAX_TURNS` | `25` | Hard stop on agent loop iterations. Increase for complex multi-tool tasks; decrease to save cost. |
+| `MAX_TURNS` | `50` | Hard stop on agent loop iterations. Increase for complex multi-tool tasks; decrease to save cost. Warning injected at turn 35. |
+| `TURN_BUDGET_WARNING_AT` | `35` | Turn at which agent receives "wrap up now" message before hitting MAX_TURNS. |
 | `CONTEXT_HARD_LIMIT` | `180,000 chars` | Session aborts if serialised message history exceeds this. Prevents runaway token use. |
 | `CONTEXT_SUMMARIZE_AT` | `130,000 chars` | Summarisation is triggered when context reaches this threshold (before hard limit). Lower to summarise earlier and preserve context budget for complex tasks. |
 
@@ -330,9 +331,50 @@ To enforce quotas, change the `QUOTA_MAP` values and the check in `GoalsService.
 
 | Parameter | Effect |
 |---|---|
-| `?force=true` on `generate-week` | Bypasses idempotency — deletes and re-runs LLM breakdown even if tasks already exist |
+| `?force=true` on `generate-week` | Bypasses idempotency — re-runs LLM breakdown even if tasks already exist |
 | `due_at` field | Optional — tasks work as an unscheduled to-do list without it |
 | `auto_verify_enabled` | Schema ready; when `true` + `integration_source` set, external integrations (Apple Health, GitHub) can auto-complete |
+| `sequence_number` | Set on insert (0-indexed position in LLM output). `getNextPendingTasksForGoal()` orders by this — guarantees task 1 runs before task 2 etc. Do not manually reassign unless reordering is intentional. |
+
+### Task Chain Behaviour on Failure
+
+**File:** `src/agentic/agentic-queue.processor.ts`
+
+| Scenario | Chain behaviour |
+|---|---|
+| Task `completed` | Next task queued immediately |
+| Task `failed` / `max_turns` | Next task still queued — failure is logged but does not block the pipeline |
+| User presses **Stop** (`cancelled`) | Entire chain halted — no further tasks queued |
+
+To make failures halt the chain (stricter mode), remove `advanceChain('failed')` from the `else` branch in `handleAgentRun`.
+
+### Pipeline Mode & Synthesis Report
+
+**File:** `src/tasks/tasks.controller.ts` (`buildTaskPrompt`, `buildSynthesisPrompt`, `queueTaskTriage`)
+
+For multi-step agent pipelines (≥ 2 agent-executable tasks), VICI automatically runs in **pipeline mode**:
+
+| Behaviour | Detail |
+|---|---|
+| Intermediate tasks | Silent — `create_document` is removed from the toolkit. Tasks save outputs to `/tmp/output/` (auto-uploaded), call `file_write` + `memory_store`, then `mark_task_complete`. No user-facing documents created. |
+| Auto-appended synthesis task | After all pipeline tasks complete, a final `REPORT` task runs automatically. It recalls all saved memory and files, loads artifacts via `execute_code`, runs `analyze_image` on plots, then produces ONE comprehensive `create_document` report. |
+| Single agent task | No change — produces its own document as usual. |
+| User tasks (physical) | Always produce their own personalized action guide regardless of pipeline position. |
+
+**Threshold:** `agentTaskCount >= 2` triggers pipeline mode. Change this in `queueTaskTriage()` to `>= 3` if you want shorter chains to each produce their own report.
+
+**Synthesis report sections** (controlled in `buildSynthesisPrompt`): Overview → Data → Methodology → Results → Visualizations → Key Findings → Recommendations. Edit the section list to add/remove coverage areas.
+
+### generate-week Performance
+
+**File:** `src/tasks/tasks.service.ts:generateWeekTasks()`
+
+Optimisations applied (2026-03-11):
+- Goal, milestones, and user profile fetched in **one parallel `Promise.all`** — was 3 sequential round-trips
+- Idempotency check **collapsed to one query** — was two (existence check + full fetch)
+- Idempotency result now ordered by `sequence_number ASC` (consistent with execution order)
+
+Remaining bottleneck: the TASK_BREAKDOWN LLM call (gpt-4o-mini, `maxTokens: 2048`). Typical latency 4–8 s. Reduce `maxTokens` to 1200 if milestones are few; increase if LLM truncates output.
 
 ---
 

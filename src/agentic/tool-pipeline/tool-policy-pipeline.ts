@@ -51,6 +51,8 @@ function isPermissionGranted(
     file_access_enabled: perms.file_access_enabled ?? true,
     task_write_enabled: perms.task_write_enabled ?? true,
     calendar_enabled: perms.calendar_enabled ?? false,
+    // spawn_subtask is power-user only — off by default to prevent spurious use
+    spawn_subtask_enabled: Boolean((perms as unknown as Record<string, unknown>)['spawn_subtask_enabled']) ?? false,
   };
   return map[permission] ?? true;
 }

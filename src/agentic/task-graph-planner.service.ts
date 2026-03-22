@@ -27,6 +27,7 @@ export class TaskGraphPlannerService {
     intent: TaskIntent,
     availableTools: string[],
     playbooks?: Playbook[],
+    memoryContext?: string,
   ): Promise<TaskGraph> {
     try {
       const playbookSummary =
@@ -46,8 +47,9 @@ export class TaskGraphPlannerService {
           JSON.stringify(intent, null, 2),
           availableTools,
           playbookSummary,
+          memoryContext,
         ),
-        maxTokens: 2048,
+        maxTokens: 4096,
       });
 
       const parsed = JSON.parse(this.extractJson(raw)) as Partial<TaskGraph>;
@@ -195,6 +197,68 @@ export class TaskGraphPlannerService {
         },
       ],
     };
+  }
+
+  /**
+   * Serialize a TaskGraph into a numbered execution checklist for the LLM.
+   * Injected into the first user message so the executor follows the planned DAG.
+   *
+   * Format:
+   *   Step 1 — [tool] description
+   *   Step 2 — call BOTH in the same turn: [tool_a] ..., [tool_b] ...
+   *   Step 3 — DELIVERABLE: [tool] description → include all prior findings inline
+   */
+  buildGraphChecklist(graph: TaskGraph): string {
+    const layers = this.topoSort(graph);
+    if (layers.length <= 1) return ''; // single-node graph — not worth showing
+
+    const lines: string[] = [
+      '---',
+      '## Execution Plan',
+      `**Goal:** ${graph.goal}`,
+      'Work through each step in order. Steps within a layer **must be called in the same turn** to run in parallel.',
+      '',
+    ];
+
+    layers.forEach((layer, i) => {
+      const stepNum = i + 1;
+      const hasDeliverable = layer.some((n) => n.is_deliverable);
+      const isParallel = layer.length > 1;
+
+      const depNote =
+        i === 0 ? '' : ` (after Step ${stepNum - 1} completes)`;
+
+      if (hasDeliverable) {
+        lines.push(`**Step ${stepNum} — DELIVERABLE${depNote}:**`);
+      } else if (isParallel) {
+        lines.push(
+          `**Step ${stepNum} — call all ${layer.length} in the same turn${depNote}:**`,
+        );
+      } else {
+        lines.push(`**Step ${stepNum}${depNote}:**`);
+      }
+
+      for (const node of layer) {
+        const hint = node.tool_hint ?? node.capability;
+        lines.push(`- \`${hint}\` — ${node.label}`);
+      }
+
+      // Deliverable nodes: remind executor to pass prior context inline
+      if (hasDeliverable && i > 0) {
+        lines.push(
+          `  ↳ Pass all findings from Steps 1–${stepNum - 1} inline in the content. Do not write "see above" or reference earlier results abstractly.`,
+        );
+      }
+
+      lines.push('');
+    });
+
+    lines.push(
+      '> **Important:** If a step returns no results, adapt (try a different tool or query) — do not skip the layer.',
+      '---',
+    );
+
+    return lines.join('\n');
   }
 
   private extractJson(raw: string): string {

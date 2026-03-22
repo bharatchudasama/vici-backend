@@ -4,11 +4,19 @@
 
 ## **📍 Current Execution State**
 
-* **Active Sprint:** Sprint 4
-* **Active Day:** Day 20 pending. All code COMPLETE (2026-03-06). Railway deploy is the final step.
-* **Current Task:** Deploy to Railway + generate AWS ECS Terraform (VPC, ALB, ECR). See plan.md Day 20.
-* **Blockers/Errors:** None. `tsc --noEmit` → 0 errors.
-* **Last Updated:** 2026-03-06
+* **Active Sprint:** Flutter App + Integrations Sprint (Days 21-30). Target: v0.0 on TestFlight by April 1.
+* **Active Phase:** Day 21 — Flutter project init + auth + navigation shell + Tavily search swap. Backend APIs all ready; building the real mobile app.
+* **Current Task:** Day 21 tasks pending. Pipeline state table shipped (Day 20 overflow). React webapp is test harness only — Flutter is the product.
+* **Blockers/Errors:** None. `tsc --noEmit` → 0 errors (backend). Webapp has pre-existing TS import style warnings (non-blocking, Vite builds fine).
+* **Last Updated:** 2026-03-22
+
+### **What shipped today (Day 20 overflow, 2026-03-22):**
+* Agent search quality: DomainPlanner token cap raised 1024→4096, executor prompt self-sufficiency + search retry rules
+* Lambda sandbox constraint: prompts correctly say NO internet, mandatory web_search→web_fetch→write_file→execute_code flow
+* Pipeline state table: `pipeline_state` migration + `PipelineStateService` + `pipeline_read_state`/`pipeline_write_state` tools + auto-clear on chain completion
+* Agent-runner completion_report race condition fixed (atomic update)
+* Fitness task classifier: deterministic short-circuit for physical execution tasks (5K run → low agentic value)
+* Memory saved: agent improvements roadmap (Tavily, Perplexity, Places API), browser automation strategy (MCP-first, not browser-first)
 
 ## **✅ Completed Milestones**
 
@@ -94,6 +102,32 @@
   * [x] `FeedService.getFeed()` enriched with `my_reaction` field per post (calls `enrichWithUserReactions()`).
   * [x] npm packages installed: `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`, `ioredis`.
   * [x] `tsc --noEmit` → 0 errors. Committed + pushed `0073078`.
+
+* [x] **Agent Quality Fixes + Pipeline State** (2026-03-22)
+  * [x] DomainPlanner maxTokens 1024→4096 (o4-mini reasoning token budget was causing JSON truncation → parse failure → executor fallback to static prompt)
+  * [x] `agentic-system.prompt.ts` Rule 4: Lambda has NO internet (was incorrectly claiming urllib/requests available — root cause of all max_turns failures on data tasks)
+  * [x] `executor-system.prompt.ts`: SELF-SUFFICIENCY rule (request_user_clarification only for user decisions), SEARCH QUALITY retry rule (2 different query formulations), SANDBOX CONSTRAINT
+  * [x] `task-classifier.service.ts`: deterministic fitness short-circuit (physical execution tasks like "run 5K" bypass LLM classifier → low agentic value)
+  * [x] `agent-runner.service.ts`: completion_report race condition fixed — merged into atomic status='completed' update (was fire-and-forget second update, causing null reports)
+  * [x] Migration `20260322000044_pipeline_state.sql`: `pipeline_state` table (linked list per goal for chained task data handoff)
+  * [x] `PipelineStateService`: read/write/clear methods for pipeline state
+  * [x] `PipelineTool`: `pipeline_read_state` + `pipeline_write_state` agent tools (closure pattern, correct execute signature)
+  * [x] `AgenticQueueProcessor`: auto-clears pipeline state when final task in chain completes
+  * [x] `agentic.module.ts`: PipelineStateService + PipelineTool registered
+  * [x] Memory saved: agent improvement roadmap (Tavily, Perplexity, Places API), browser automation → MCP-first strategy
+
+* [x] **Post-MVP: Agent Hardening + Workflow Tests** (2026-03-21)
+  * [x] **Tool discovery**: `find_contact` enhanced (Foursquare Places API as Strategy 2, richer Google Places fields), `find_professional` tool added (Hunter.io → Google Knowledge Graph → Brave/DDG fallback). `.env.example` updated with `FOURSQUARE_API_KEY`, `HUNTER_API_KEY`, `GOOGLE_KNOWLEDGE_GRAPH_KEY`.
+  * [x] **Graph checklist injection**: `buildGraphChecklist()` in `TaskGraphPlannerService` serializes TaskGraph DAG into numbered execution plan injected into turn-0 prompt so LLM follows the planned order.
+  * [x] **Parallel tool dispatch**: Agent runner now uses 3-phase `Promise.all()` — pre-flight (audit) → execute all calls concurrently → post-process sequentially (artifacts, critic, suspension). Suspension guard prevents double-suspension.
+  * [x] **goal_id threading fix**: Controller now passes `goalId` into BullMQ job; processor forwards `goalId` to `agentRunner.run()`. Agent now has full goal/milestone context on every run.
+  * [x] **spawn_subtask gated off by default**: Added `spawn_subtask_enabled` permission (defaults false) to policy pipeline. `spawn_subtask` filtered from tool list unless explicitly enabled — prevents spurious suspension on normal tasks.
+  * [x] **Document enforcement**: When LLM ends loop without calling `create_document` (toolsUsedThisRun > 0 but artifacts empty), agent runner injects forcing message and continues loop. Prevents text-only completions for document tasks.
+  * [x] **Mem0 corrected**: Removed session telemetry write from agent runner (was storing tool names, artifact titles, turn counts — operational noise). `memory_store` tool description rewritten: only durable user-context facts (who the user is), not task outputs. `MEMORY_EXTRACTION_SYSTEM` prompt hardened with explicit rejection examples for agent_session/profile_update operational content.
+  * [x] **Execution report format**: `generateExecutionReport` system prompt now uses conditional `📄` vs `📋` line depending on whether artifacts were produced — prevents hallucinated artifact claims.
+  * [x] **Workflow test suite**: `test-workflow.mjs` — 5 real user scenarios, 63 assertions, 100% pass rate. Each case creates a real VICI goal (SSE) then runs an agent task against it. Checks: document produced, content quality (no placeholders, structured sections, specificity), role-appropriate format, turn budget.
+  * [x] **Lambda verified**: `vici-sandbox` (Python 3.12, `print(1+1)` → `{"stdout":"2\n"}`) and `vici-discovery` both live in `ap-south-1`.
+  * [x] **Constitution alignment audit**: ~85-88% without integrations. Gaps: prompt injection mitigation, Lambda network isolation, proactive friction detection, silent learning feedback loops, integration write-backs.
 
 * [x] **Day 19: Agentic Execution Engine** (2026-03-03)
   * [x] Migration `20260301000022_agentic.sql`: `skill_registry` (pgvector HNSW, quality_score, source enum), `agentic_tasks` (task_type + classification + status enums, friction_report JSONB, file path arrays), `agentic_permissions` (per-user feature flags + token budget), `daily_briefs` (UNIQUE per user+date). SQL helpers: `match_skills()`, `increment_skill_success()`, `increment_skill_used()`, `deactivate_low_quality_skills()`. Full RLS on all tables.
@@ -209,6 +243,12 @@
 | `src/tasks/interfaces/task.interface.ts` | TaskRow, HabitLogRow, TaskType, RecurrenceRule, LlmTaskBreakdownResponse |
 | `src/tasks/dto/create-task.dto.ts` | CreateTaskDto, UpdateTaskDto, RescheduleTaskDto, LogHabitDto, GenerateWeekTasksDto |
 | `src/llm/prompts/task-breakdown.prompt.ts` | TASK_BREAKDOWN prompt — milestones → tasks + habits JSON |
+| `src/agentic/tools/base/document.tool.ts` | `create_document` tool — produces AgentArtifact of type 'document', riskTier 1 |
+| `src/agentic/tools/base/memory.tool.ts` | `memory_recall` + `memory_store` — store ONLY user-context facts (identity, capability, preferences). NOT task outputs. |
+| `src/agentic/tools/base/meta.tool.ts` | `spawn_subtask` (gated behind spawn_subtask_enabled=false), `request_user_clarification`, `reshuffle_plan`, `confirm_reshuffle` |
+| `src/agentic/tool-pipeline/tool-policy-pipeline.ts` | 3-layer filter: optional/required, permission gates, spawn_subtask_enabled defaults false |
+| `src/memory/prompts/memory-extraction.prompt.ts` | Fact extraction — explicit rejection of operational content (agent_session source type) |
+| `test-workflow.mjs` | 5-case E2E workflow test. Usage: `node test-workflow.mjs` or `--case=A`. Prereq: server on :3000. |
 | `src/messaging/messaging.gateway.ts` | Socket.io gateway at /ws — JWT auth, room joins, channel/circle/typing/react events |
 | `src/messaging/messaging.service.ts` | sendChannelMessage, sendCircleMessage, addMessageReaction |
 | `src/messaging/vici-chat.service.ts` | handleViciMention — @vici in channels/DMs, streaming CHAT_ASSIST response |
@@ -380,6 +420,51 @@ LAMBDA_DISCOVERY_ARN=arn:aws:lambda:ap-south-1:<account-id>:function:vici-discov
 | DELETE | /api/v1/tasks/:id | JWT | Delete a task |
 | POST | /api/v1/habits/:id/log | JWT | Log a HABIT completion (value + unit optional; upserts on task_id + logged_date) |
 | GET | /api/v1/habits/:id/logs | JWT | Habit completion history (last 30 logs) |
+
+## **🔒 Known Safety Gaps (fix before high-stakes writes)**
+
+| Gap | Severity | Fix |
+|---|---|---|
+| Prompt injection via web_fetch | HIGH | Sanitize fetched HTML before injecting into message history; strip `<script>`, instruction-like patterns |
+| Lambda network unrestricted | MEDIUM | Add VPC with no internet egress (or block outbound in security group); outbound only to Supabase + S3 |
+| Mem0 poisoning via memory_store | MEDIUM | Already mitigated in description; add server-side fact validator (max 15 words, no URLs, no credential patterns) |
+| Token budget not enforced mid-session | LOW | Track running token total in agent loop; abort if exceeds daily_token_budget mid-run |
+| Audit trail fire-and-forget | LOW | Make audit.emit() awaited for riskTier >= 2 events |
+
+## **🔌 Integration Status (Sprint Days 21-30)**
+
+| Integration | OAuth | Reader | Agent Tool (read) | Agent Tool (write) | Auto-Verify | Status |
+|---|---|---|---|---|---|---|
+| GitHub | DONE | DONE | DONE | TODO (Day 21) | TODO (Day 24) | OAuth + read working |
+| Strava | DONE | DONE | DONE | N/A | TODO (Day 24) | OAuth + read working |
+| Google Calendar | DONE | DONE | DONE | TODO (Day 22) | N/A | OAuth + read working |
+| Notion | DONE | DONE | DONE | TODO (Day 28) | N/A | OAuth + read working |
+| Linear | DONE | DONE | DONE | TODO (Day 28) | N/A | OAuth + read working |
+| Tavily Search | N/A | N/A | TODO (Day 21) | N/A | N/A | Replaces DuckDuckGo |
+| Pipeline State | N/A | DONE | DONE | DONE | N/A | Shipped Day 20 |
+
+### Already Built Infrastructure
+- `OAuthService` — AES-256-GCM encrypted tokens, auto-refresh, 5 providers
+- `IntegrationReaderService` — typed readers for all 5 providers
+- `IntegrationTool` (`integration_read`) — agent can read all connected providers
+- `integration-sync` cron job — every 6h via ProactiveScheduler
+- `integration_tokens` table + migration — stores encrypted tokens + scopes
+- Webapp `Settings.tsx` — connect/disconnect UI for all 5 providers
+- Tasks: `auto_verify_enabled` + `integration_source` columns ready
+
+## **🧠 Mem0 Contract (IMMUTABLE)**
+
+Mem0 stores **user context only** — who this person is, not what the agent did.
+
+**VALID**: `"studying ml at iit bombay"`, `"runs 3x/week at 12min/mile"`, `"aws saa exam target june 2026"`, `"prefers morning work blocks"`
+
+**NEVER store**: task outputs, document titles, artifact names, tools used, session results, turn/token counts.
+
+`extractAndStore()` is called from:
+- `goals.service.ts` — `goal_created` source type ✅
+- `goals.service.ts` — `milestone` completion ✅
+- `memory.tool.ts` — `memory_store` tool (LLM-initiated, description enforces user-context only) ✅
+- ~~`agent-runner.service.ts`~~ — **REMOVED** (was storing operational telemetry) ❌→✅
 
 ## **📋 TODO: Tiered Context Injection System**
 

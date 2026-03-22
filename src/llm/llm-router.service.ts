@@ -14,7 +14,10 @@ import type {
 
 // ── Model identifiers (locked in architecture) ────────────────────────────
 const OPENAI_CHAT_MODEL = 'gpt-4o-mini'; // Tier 1 & 2
-const ANTHROPIC_CHAT_MODEL = 'claude-haiku-4-5-20251001'; // Tier 3 (streaming)
+const OPENAI_QUALITY_MODEL = 'gpt-4o'; // Tier 3: complex reasoning (goal breakdown, reshuffle)
+const OPENAI_REASONING_MODEL = 'o4-mini'; // Planning + code reasoning
+const OPENAI_VISION_MODEL = 'gpt-4o'; // Vision: image/plot analysis
+const ANTHROPIC_CHAT_MODEL = 'claude-haiku-4-5-20251001'; // kept for fallback reference only
 const OPENAI_EMBEDDING_MODEL = 'text-embedding-3-small'; // Embeddings
 
 // ── Agentic step routing ─────────────────────────────────────────────────
@@ -26,6 +29,8 @@ const AGENTIC_PROVIDER: 'openai' | 'anthropic' = 'openai';
 const OPENAI_TASK_TYPES = new Set<LlmTaskType>([
   LlmTaskType.MEMORY_DENSITY_GATE,
   LlmTaskType.INTENT_CLASSIFY,
+  LlmTaskType.TASK_CLASSIFY,
+  LlmTaskType.CAPTURE_CLASSIFY,
   LlmTaskType.NUDGE_TEXT,
   LlmTaskType.SKILL_LEVEL_EVAL,
   LlmTaskType.MILESTONE_PRIORITY_RANK,
@@ -37,23 +42,35 @@ const OPENAI_TASK_TYPES = new Set<LlmTaskType>([
   LlmTaskType.DAILY_SCHEDULE,
   LlmTaskType.CHAT_ASSIST,
   LlmTaskType.TASK_BREAKDOWN,
-  // Agentic planning — fast structured outputs via OpenAI
+  // Agentic planning — fast structured outputs
   LlmTaskType.INTENT_PARSE,
   LlmTaskType.CRITIC_CHECK,
   LlmTaskType.DISCOVERY_QUERY,
   LlmTaskType.PLAYBOOK_GENERATE,
-]);
-
-const ANTHROPIC_TASK_TYPES = new Set<LlmTaskType>([
-  LlmTaskType.GOAL_BREAKDOWN,
-  LlmTaskType.PLAN_RESHUFFLE,
+  LlmTaskType.EXECUTION_REPORT,
+  // Formerly Anthropic Tier 3 (simple evals) — gpt-4o-mini is sufficient
   LlmTaskType.GROWTH_SCORE_QUALITY,
   LlmTaskType.AGENTIC_EMAIL,
   LlmTaskType.AGENTIC_DOCUMENT,
   LlmTaskType.AGENTIC_RESEARCH,
-  // Agentic planning — deep reasoning via Anthropic
-  LlmTaskType.GRAPH_PLAN,
+  // Phase 5: behavioral pattern synthesis
+  LlmTaskType.BEHAVIORAL_SYNTHESIS,
 ]);
+
+// gpt-4o: complex reasoning tasks that need quality output (streaming)
+const GPT4O_TASK_TYPES = new Set<LlmTaskType>([
+  LlmTaskType.GOAL_BREAKDOWN,   // multi-phase goal planning — quality matters
+  LlmTaskType.PLAN_RESHUFFLE,   // adaptive replanning — quality matters
+]);
+
+// o4-mini: planning & code-heavy tasks requiring deep reasoning
+const O4_MINI_TASK_TYPES = new Set<LlmTaskType>([
+  LlmTaskType.GRAPH_PLAN,
+  LlmTaskType.AGENT_PROMPT_PLAN,
+]);
+
+// Anthropic no longer used — kept empty so existing code paths compile
+const ANTHROPIC_TASK_TYPES = new Set<LlmTaskType>();
 
 /**
  * LlmRouterService — the single gateway for all LLM calls.
@@ -71,8 +88,11 @@ export class LlmRouterService {
     this.openai = new OpenAI({
       apiKey: this.config.getOrThrow<string>('OPENAI_API_KEY'),
     });
+    // Anthropic is no longer used for production routing.
+    // Client is initialised with a dummy key when ANTHROPIC_API_KEY is absent
+    // so existing code paths that reference this.anthropic still compile.
     this.anthropic = new Anthropic({
-      apiKey: this.config.getOrThrow<string>('ANTHROPIC_API_KEY'),
+      apiKey: this.config.get<string>('ANTHROPIC_API_KEY') ?? 'not-configured',
     });
   }
 
@@ -146,6 +166,37 @@ export class LlmRouterService {
     });
     const output = response.choices[0]?.message?.content?.trim();
     return output === '1';
+  }
+
+  /**
+   * Vision: analyze an image (chart, plot, photo) using GPT-4o.
+   * Used by the analyze_image agent tool to interpret plots before report writing.
+   *
+   * @param imageUrl  Public or signed URL of the image
+   * @param question  Optional specific question (defaults to full description + insight extraction)
+   */
+  async analyzeImage(imageUrl: string, question?: string): Promise<string> {
+    this.logger.debug(`[analyzeImage] url=${imageUrl.slice(0, 80)}`);
+    const prompt =
+      question ??
+      'Describe this image in detail. If it is a chart or plot: state the chart type, ' +
+        'what the axes/labels mean, key trends, peaks, distributions, outliers, class imbalances, ' +
+        'or performance metrics visible. What conclusions can be drawn from it? ' +
+        'Be specific with numbers you can read from the chart.';
+    const response = await this.openai.chat.completions.create({
+      model: OPENAI_VISION_MODEL,
+      max_tokens: 1024,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: imageUrl, detail: 'high' } },
+            { type: 'text', text: prompt },
+          ],
+        },
+      ],
+    });
+    return response.choices[0]?.message?.content ?? 'Could not analyze image.';
   }
 
   /**
@@ -290,7 +341,10 @@ export class LlmRouterService {
           }
         }
       } else if (msg.role === 'assistant') {
-        const blocks = msg.content as AssistantContentBlock[];
+        const rawContent = msg.content;
+        const blocks: AssistantContentBlock[] = typeof rawContent === 'string'
+          ? [{ type: 'text', text: rawContent }]
+          : (rawContent as AssistantContentBlock[]);
         const textParts = blocks
           .filter((b) => b.type === 'text' && b.text)
           .map((b) => b.text ?? '')
@@ -402,9 +456,17 @@ export class LlmRouterService {
     request: LlmCompletionRequest,
     model: string,
   ): Promise<string> {
+    // o4-mini (reasoning model) uses max_completion_tokens, not max_tokens
+    const isReasoning = model === OPENAI_REASONING_MODEL;
     const response = await this.openai.chat.completions.create({
       model,
-      max_tokens: request.maxTokens ?? 2048,
+      ...(isReasoning
+        ? { max_completion_tokens: request.maxTokens ?? 4096 }
+        : { max_tokens: request.maxTokens ?? 2048 }),
+      // json_object response_format not supported on reasoning models — use text
+      ...(!isReasoning && request.jsonMode
+        ? { response_format: { type: 'json_object' as const } }
+        : {}),
       messages: [
         ...(request.systemPrompt
           ? [{ role: 'system' as const, content: request.systemPrompt }]
@@ -435,7 +497,7 @@ export class LlmRouterService {
   ): AsyncGenerator<string, void, unknown> {
     const stream = this.anthropic.messages.stream({
       model,
-      max_tokens: 4096,
+      max_tokens: request.maxTokens ?? 4096,
       ...(request.systemPrompt ? { system: request.systemPrompt } : {}),
       messages: [{ role: 'user', content: request.userMessage }],
     });
@@ -456,6 +518,7 @@ export class LlmRouterService {
     const stream = await this.openai.chat.completions.create({
       model,
       stream: true,
+      max_tokens: request.maxTokens ?? 4096,
       messages: [
         ...(request.systemPrompt
           ? [{ role: 'system' as const, content: request.systemPrompt }]
@@ -470,6 +533,12 @@ export class LlmRouterService {
   }
 
   private resolveModel(taskType: LlmTaskType): LlmModelConfig {
+    if (O4_MINI_TASK_TYPES.has(taskType)) {
+      return { provider: 'openai', model: OPENAI_REASONING_MODEL };
+    }
+    if (GPT4O_TASK_TYPES.has(taskType)) {
+      return { provider: 'openai', model: OPENAI_QUALITY_MODEL };
+    }
     if (OPENAI_TASK_TYPES.has(taskType)) {
       return { provider: 'openai', model: OPENAI_CHAT_MODEL };
     }
