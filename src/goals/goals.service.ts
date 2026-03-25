@@ -792,6 +792,13 @@ export class GoalsService {
       throw new InternalServerErrorException('Failed to archive goal');
     }
 
+    // Cascade: delete all agent sessions associated with this goal
+    await this.supabase.admin
+      .from('agent_sessions')
+      .delete()
+      .eq('user_id', userId)
+      .filter('trigger_data->>goalId', 'eq', goalId);
+
     return { message: 'Goal archived successfully' };
   }
 
