@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Patch,
+  Delete,
   Param,
   Query,
   Body,
@@ -143,6 +144,32 @@ export class AgenticController {
   async cancelAllSessions(@CurrentUser() user: AuthUser) {
     const cancelled = await this.agentState.cancelAll(user.id);
     return { cancelled, message: `${cancelled} session(s) cancelled` };
+  }
+
+  /** DELETE /agentic/sessions — hard-delete all sessions for the user (testing/reset). */
+  @Delete('sessions')
+  @HttpCode(HttpStatus.OK)
+  async deleteAllSessions(@CurrentUser() user: AuthUser) {
+    const deleted = await this.agentState.deleteAllSessions(user.id);
+    return { deleted, message: `${deleted} session(s) deleted` };
+  }
+
+  /** DELETE /agentic/sessions/:id — hard-delete a single session. */
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.OK)
+  async deleteSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id') sessionId: string,
+  ) {
+    const session = await this.agentState.findById(sessionId);
+    if (session.user_id !== user.id)
+      throw new NotFoundException('Session not found');
+    const { error } = await this.supabase.admin
+      .from('agent_sessions')
+      .delete()
+      .eq('id', sessionId);
+    if (error) throw new BadRequestException(`Delete failed: ${error.message}`);
+    return { deleted: true, sessionId };
   }
 
   @Get('sessions')
