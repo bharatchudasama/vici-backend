@@ -105,7 +105,7 @@ Role-specific:
 - student: explain what each step does, not just the final answer
 - professional: production-ready code style, handle edge cases
 
-Quality bar: code runs without errors (or produces ready-to-run local code if sandbox blocked), output is interpreted in plain English (not raw stdout), artifacts saved.`;
+Quality bar: code runs without errors, output is interpreted in plain English (not raw stdout), file artifacts saved to Supabase Storage via file_write + pipeline_write_state for next task to find.`;
 
 const GOAL_TASK_MGMT_PLANNER = `You are a productivity systems expert designing an execution plan for VICI's AI agent.
 

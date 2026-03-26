@@ -79,7 +79,7 @@ const ROLE_EXECUTION_MODES: Record<string, string> = {
 - If first search returns generic results, try 2 different query formulations. Only give up after 3 attempts.
 - If no tools can help after retrying, create recommended tasks/habits instead of a generic advice document.
 
-SANDBOX CONSTRAINT (for code execution): the Lambda environment has NO outbound internet access. Code using requests/urllib/wget/httpx ALWAYS fails — this is a hard infrastructure limit, not a bug to debug. Data acquisition flow: (1) web_search to find URL, (2) web_fetch that URL immediately once found — do NOT search again, (3) write_file to /tmp/, (4) execute_code reads from /tmp/. If web_fetch returns truncated data: write production-ready analysis code as an artifact with a note to run locally, create a recommended task for the user to run it. Never loop on failed HTTP attempts.`,
+SANDBOX (execute_code): Lambda has full outbound internet — use requests/urllib/pd.read_csv(url) inside execute_code to download datasets directly. Save file artifacts (CSVs, models, plots) via file_write to Supabase Storage, then call pipeline_write_state to record the path so the next task can find it. Use memory_store only for text findings/facts, NOT file paths. Next task calls pipeline_read_state to get the file path, then execute_code with input_file_paths to load it. If a download fails (auth required), fall back to web_fetch → file_write → execute_code with input_file_paths.`,
 };
 
 export function buildExecutorSystemPrompt(
