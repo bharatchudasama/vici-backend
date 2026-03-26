@@ -155,28 +155,41 @@ export class AgentStateService {
     limit = 20,
     options?: { goalId?: string; date?: string },
   ): Promise<AgentSessionRow[]> {
-    let query = this.supabase.admin
-      .from('agent_sessions')
-      .select('id, user_id, trigger_type, trigger_data, status, artifacts, pending_approval, error_message, completion_report, turns_used, total_tokens_used, tool_call_history, reply_count, is_interactive, created_at, updated_at')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
+    // Base columns guaranteed by the original migration.
+    // Extra columns added in later migrations are tried first; fall back to base
+    // if the DB schema is behind (prevents silent [] when a column is missing).
+    const fullCols =
+      'id, user_id, trigger_type, trigger_data, status, artifacts, pending_approval, error_message, completion_report, turns_used, total_tokens_used, tool_call_history, reply_count, is_interactive, created_at, updated_at';
+    const baseCols =
+      'id, user_id, trigger_type, trigger_data, status, artifacts, pending_approval, error_message, turns_used, total_tokens_used, tool_call_history, created_at, updated_at';
 
-    // Filter by goal: trigger_data JSONB contains { goalId }
-    if (options?.goalId) {
-      query = query.contains('trigger_data', { goalId: options.goalId });
-    }
+    const buildQuery = (cols: string) => {
+      let q = this.supabase.admin
+        .from('agent_sessions')
+        .select(cols)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
 
-    // Filter by date: sessions created on that calendar day (UTC)
-    if (options?.date) {
-      const dayStart = `${options.date}T00:00:00.000Z`;
-      const dayEnd = `${options.date}T23:59:59.999Z`;
-      query = query.gte('created_at', dayStart).lte('created_at', dayEnd);
-    }
+      if (options?.goalId) {
+        q = q.contains('trigger_data', { goalId: options.goalId });
+      }
+      if (options?.date) {
+        const dayStart = `${options.date}T00:00:00.000Z`;
+        const dayEnd   = `${options.date}T23:59:59.999Z`;
+        q = q.gte('created_at', dayStart).lte('created_at', dayEnd);
+      }
+      return q.limit(limit);
+    };
 
-    const { data, error } = await query.limit(limit);
+    let { data, error } = await buildQuery(fullCols);
 
     if (error) {
-      this.logger.error('listForUser failed', error);
+      this.logger.warn(`listForUser full-select failed (${error.message}), retrying with base columns`);
+      ({ data, error } = await buildQuery(baseCols));
+    }
+
+    if (error) {
+      this.logger.error('listForUser base-select also failed', error);
       return [];
     }
 
@@ -189,6 +202,20 @@ export class AgentStateService {
       throw new NotFoundException(`Agent session not found: ${sessionId}`);
     }
     return this.update(sessionId, { status: 'cancelled' });
+  }
+
+  async deleteAllSessions(userId: string): Promise<number> {
+    const { data, error } = await this.supabase.admin
+      .from('agent_sessions')
+      .delete()
+      .eq('user_id', userId)
+      .select('id');
+
+    if (error) {
+      this.logger.error('deleteAllSessions failed', error);
+      throw new Error(`deleteAllSessions failed: ${error.message}`);
+    }
+    return (data ?? []).length;
   }
 
   async cancelAll(userId: string): Promise<number> {
