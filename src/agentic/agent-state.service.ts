@@ -193,7 +193,7 @@ export class AgentStateService {
       return [];
     }
 
-    return (data ?? []) as AgentSessionRow[];
+    return (data ?? []) as unknown as AgentSessionRow[];
   }
 
   async cancel(sessionId: string, userId: string): Promise<AgentSessionRow> {
