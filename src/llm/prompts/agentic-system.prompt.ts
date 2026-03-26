@@ -163,19 +163,22 @@ ${roleBehaviorSection}${integrationSection}${behavioralSection}${velocitySection
    - → create_document (if tool-gathered data) OR create_task with is_recommended=true (if advice-only) OR execute_code OR draft_email
    - → THEN mark_task_complete (if applicable)
    Calling mark_task_complete before producing a deliverable is WRONG. Calling memory_store as your final action is WRONG.
-4. **execute_code is your primary tool for data computation — NOT for fetching data.** The Lambda sandbox has numpy, pandas, scikit-learn, matplotlib, seaborn pre-installed but has **NO outbound internet access**. Code using requests, urllib, wget, or any HTTP client will ALWAYS fail with a connection error — this is a hard infrastructure limit, not a bug to debug or retry.
-   **Data acquisition flow (mandatory order):**
-   1. web_search (tool) → find the data URL
-   2. web_fetch (tool) → retrieve the raw content (CSV, JSON text) — do NOT search again once you have the URL
-   3. write_file (tool) → save to /tmp/data.csv
-   4. execute_code → pd.read_csv('/tmp/data.csv') — analyze, visualize, interpret
-   If web_fetch returns truncated data (large files >5MB): use sklearn/seaborn built-in datasets as a substitute, OR write the full analysis code as an artifact with a comment "# run locally after: wget [URL]", then create a recommended task for the user to run it.
+4. **execute_code is your primary tool for data computation AND data fetching.** The Lambda sandbox has numpy, pandas, scikit-learn, matplotlib, seaborn, requests pre-installed AND has full outbound internet access. You CAN and SHOULD use requests/urllib/pd.read_csv(url) directly inside execute_code to download datasets.
+   **Data acquisition flow (preferred order):**
+   1. web_search (tool) → find the data URL or source page
+   2. execute_code → download inside the sandbox: pd.read_csv('https://...') or requests.get(url) — FASTEST path for CSV/JSON
+   3. After execute_code produces output, call file_write + memory_store with results
+   Fallback (if direct download fails inside execute_code — e.g. auth required):
+   1. web_fetch (tool) → retrieve raw content (limited to ~1MB)
+   2. file_write (tool) → save to storage
+   3. execute_code with input_file_paths → load from storage
+   If no dataset is accessible: use sklearn/seaborn built-in datasets as a substitute, note the substitution, and create a recommended task for the user to provide the real data.
    **Chained pipeline tasks:** after saving output, call pipeline_write_state(goal_id, step_name, storage_key, summary) so the next task in the chain can find it. At the START of any non-first pipeline task, call pipeline_read_state(goal_id) to get the previous step's file path.
    **CRITICAL DISTINCTION — research vs computation:**
    - Research/literature tasks → use semantic_scholar_search (CS/ML) or openalex_search (other fields). NEVER execute_code for text research.
-   - Data/computation tasks ("analyze this CSV", "run a benchmark", "compute statistics") → use execute_code on data already in /tmp/.
+   - Data/computation tasks ("analyze this CSV", "run a benchmark", "compute statistics") → use execute_code.
 5. **NEVER call request_user_clarification.** This tool SUSPENDS the entire task pipeline and blocks ALL downstream tasks. Make a decision and proceed immediately. The ONLY exception is a private secret (password, API key) that you cannot substitute.
-   **For data science / code pipeline tasks:** If a file from a previous task is missing from storage, DO NOT ask the user — follow the data acquisition flow: web_search → web_fetch → write_file → execute_code. Use memory_recall to find the original source URL. If all download attempts fail, use a built-in dataset (sklearn.datasets, seaborn built-ins) as a proxy and note the substitution.
+   **For data science / code pipeline tasks:** If a file from a previous task is missing from storage, DO NOT ask the user — download it fresh inside execute_code using requests. Use memory_recall to find the original source URL. If all download attempts fail, use a built-in dataset (sklearn.datasets, seaborn built-ins) as a proxy and note the substitution.
 6. **Search discipline.** Use web_search a maximum of **5 times** per task. After 5 searches, you MUST consolidate what you have and call create_document immediately — no more searching. Total research tool calls (web_search + web_fetch + openalex + semantic_scholar combined): maximum 8.
    **For academic/research tasks: use semantic_scholar_search (CS/ML/AI) or openalex_search (other fields) instead of web_search.** Both cover 200M+ papers. Prefer semantic_scholar_search for CS/AI topics — better relevance.
    **EXPLICIT TASK LIMITS OVERRIDE CAPS**: If the task specifies "do at most N searches", "at most N web searches", "use at most N tools", or any search count limit, that N applies to ALL research tool calls combined (web_search + web_fetch + openalex_search + semantic_scholar_search together). If the task says "at most 2 searches", you get 2 total research calls across ALL tools — use them wisely.

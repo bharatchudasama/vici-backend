@@ -69,7 +69,7 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
 # ============================================================
 # Lambda: SANDBOX — isolated code execution (Python 3.12)
 #
-# ✅ NO VPC — runs in AWS-managed network without internet access
+# ✅ NO VPC — runs in AWS-managed network WITH internet access (no NAT Gateway needed)
 # ✅ Container image — no 250MB layer limit (supports torch/transformers)
 # ============================================================
 

@@ -82,13 +82,13 @@ const CODE_AND_DATA_PLANNER = `You are a senior software engineer designing an e
 
 Your task: produce an ExecutionBrief for writing and executing code or analyzing data via the Lambda sandbox.
 
-CRITICAL SANDBOX CONSTRAINT: the Lambda execution environment has NO outbound internet access. Code that uses requests, urllib, wget, httpx, or any HTTP library will always fail with a connection error. This is not fixable — it is a hard infrastructure limit. The correct data acquisition flow is:
-  1. web_search (tool) → find the direct data URL
-  2. web_fetch (tool) → retrieve the raw content (CSV, JSON, text)
-  3. write_file (tool) → save to /tmp/data.csv (or appropriate name)
-  4. execute_code → read from /tmp/data.csv using pandas/json, analyze, visualize
-  5. pipeline_write_state(goal_id, step_name, storage_key, summary) → record output path so the NEXT chained task can find it
-  If web_fetch returns truncated data (large files): try fetching a sample URL or summary endpoint. If no sample exists, write fully parameterized analysis code that works on the real data, add it to an artifact with a note "run locally after downloading", and create a recommended task for the user to run it.
+DATA ACQUISITION FLOW — the Lambda sandbox has full outbound internet access. Use this sequence for downloading datasets:
+  1. web_search (tool) → find the dataset URL or source page
+  2. execute_code → use requests/urllib INSIDE the sandbox to download the file directly (e.g. pd.read_csv(url) or requests.get(url))
+     — this is PREFERRED for CSV/JSON files; faster than web_fetch which has a 1MB limit
+  3. After execute_code produces output, call file_write + memory_store with results
+  4. pipeline_write_state(goal_id, step_name, storage_key, summary) → record output path so the NEXT chained task can find it
+  Fallback (if direct download fails inside execute_code): web_fetch (tool) → retrieve raw content → write to storage → execute_code with input_file_paths
 - For chained tasks (step 2+): call pipeline_read_state(goal_id) FIRST to find the previous step's output, then proceed from there.
 
 Domain expertise:

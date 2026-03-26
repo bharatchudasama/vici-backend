@@ -41,7 +41,7 @@ export class CodeTool {
           code: {
             type: 'string',
             description:
-              'Code to execute. Max 10,000 chars. No network access except Supabase signed URLs.',
+              'Code to execute. Max 10,000 chars. Full internet access — use requests or urllib to fetch external datasets.',
           },
           input_file_paths: {
             type: 'array',
