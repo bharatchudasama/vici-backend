@@ -1,98 +1,165 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# VICI Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+**AI Execution Partner + Agentic Assistant** — NestJS API powering goal execution, agentic workflows, community, and integrations.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+---
 
-## Description
+## If you just cloned this repo
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+**Read in this order:**
 
-## Project setup
+| File | What it tells you |
+|------|------------------|
+| `CLAUDE.md` / `CODEX.md` / `AGENTS.md` | Rules, tech stack, git workflow — pick the file matching your AI tool |
+| `context.md` | Current project state — what's built, what's broken, what's next |
+| `plan.md` | 30-day sprint checklist by workstream — find your tasks here |
+| `docs/superpowers/specs/2026-03-27-production-sprint-design.md` | Full feature spec — schemas, day-by-day breakdown, cross-team dependencies |
+| `VICI_Product_Constitution_v2_1.md` | Product law — if a feature isn't here, don't build it |
+| `docs/ROADMAP.md` | What comes after the 30-day sprint |
 
-```bash
-$ npm install
+---
+
+## What is VICI?
+
+The first persistent execution layer for ambitious goals. Not a task manager, not a chatbot — an AI that owns your goal, breaks it down, executes peripheral work autonomously, adapts when life disrupts, and connects you with people who've done it before.
+
+**Core capabilities:**
+- Goal decomposition → phases → milestones → tasks (AI-generated, user-validated)
+- Agentic execution — runs tools (web search, code, documents, integrations) autonomously
+- Adaptive reshuffling — when you fall behind, VICI adjusts the plan automatically
+- Community matching — connects users with people ahead on similar goals
+- Enterprise team collaboration — cohorts as shared workspaces with hierarchical roles
+
+---
+
+## Two Repos
+
+| Repo | Stack | Purpose |
+|------|-------|---------|
+| `vici-backend` (this) | NestJS v11, TypeScript, Supabase, Redis | API, agent engine, all business logic |
+| `vici-frontend` | Flutter, Dart, Riverpod | iOS, Android, macOS, Windows app |
+
+Each team member works on **both repos** for their feature — backend endpoints + Flutter screens.
+
+---
+
+## Team & Workstreams
+
+| Workstream | Scope | Modules |
+|-----------|-------|---------|
+| **Goals/Tasks** | Todoist/Trello-level task management — NLP input, tags, filters, reminders, team collab | `src/goals/`, `src/tasks/`, `src/calendar/`, `src/reshuffling/` |
+| **Community** | Usable social — blocking, media, read receipts, profiles, cohort hierarchy | `src/community/`, `src/messaging/` |
+| **Agent (Rudra)** | 32+ tools, OAuth integrations, Telegram, proactive intelligence, push infra | `src/agentic/`, `src/integrations/`, `src/llm/`, `src/memory/` |
+
+---
+
+## Tech Stack
+
+```
+Runtime:     Node.js 20, NestJS v11, TypeScript (strict)
+Database:    Supabase (PostgreSQL) — raw SQL migrations via Supabase CLI
+Cache:       Upstash Redis (serverless)
+Queues:      BullMQ
+AI:          OpenAI (gpt-4o-mini, embeddings) + Anthropic (claude-haiku)
+Memory:      Mem0 API
+Auth:        Supabase Auth + JWT
+Deploy:      Railway (Phase 1), AWS ECS Fargate (Phase 2, Terraform prepared)
 ```
 
-## Compile and run the project
+**Critical rule:** ALL LLM calls go through `src/llm/llm-router.service.ts` only. Never import AI SDKs in feature modules.
+
+---
+
+## Local Development
 
 ```bash
-# development
-$ npm run start
+# 1. Install dependencies
+npm install
 
-# watch mode
-$ npm run start:dev
+# 2. Copy env and fill in values
+cp .env.example .env
 
-# production mode
-$ npm run start:prod
+# 3. Start Supabase locally
+supabase start
+
+# 4. Run migrations
+supabase db push
+
+# 5. Start dev server
+npm run start:dev
 ```
 
-## Run tests
+Minimum env vars to run: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `UPSTASH_REDIS_IOREDIS_URL`, `MEM0_API_KEY`
+
+---
+
+## Git Workflow
+
+```
+main      ← production, protected, auto-deploys to Railway
+  └── develop ← integration/staging, ALL PRs target here
+       └── {workstream}/{feature}  ← your working branch
+```
+
+1. Branch off `develop`: `git checkout develop && git pull && git checkout -b goals/my-feature`
+2. Work, commit with conventional commits (`feat:`, `fix:`, `chore:`)
+3. Push + open PR targeting `develop`
+4. 1 approval + CI passing → merge
+5. `develop` → `main` on Fridays after smoke test
+
+CI checks on every PR: `tsc --noEmit` + `eslint` + `npm run build`
+
+---
+
+## Key Files
+
+```
+src/llm/llm-router.service.ts           ← THE ONLY LLM entry point
+src/agentic/agent-runner.service.ts     ← Agent execution loop
+src/agentic/tools/                      ← Tool definitions (23 → 55+)
+src/agentic/tool-pipeline/              ← 6-wrapper tool execution pipeline
+src/llm/prompts/                        ← All LLM prompt templates
+context.md                              ← Current project state (update after every task)
+plan.md                                 ← Sprint checklist (check off completed items)
+VICI_Product_Constitution_v2_1.md       ← Product spec (source of truth)
+docs/ROADMAP.md                         ← Long-term product vision
+```
+
+---
+
+## Running Tests
 
 ```bash
-# unit tests
-$ npm run test
+# E2E workflow tests (5 scenarios, 63 assertions)
+node test-workflow.mjs
 
-# e2e tests
-$ npm run test:e2e
+# Agentic integration tests
+node test-agentic.mjs
 
-# test coverage
-$ npm run test:cov
+# TypeScript check
+npx tsc --noEmit
 ```
+
+---
+
+## API Overview
+
+All endpoints prefixed `/api/v1/`.
+
+| Area | Key Endpoints |
+|------|--------------|
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
+| Goals | `POST /goals` (SSE streaming), `GET/PATCH/DELETE /goals/:id` |
+| Tasks | `GET /tasks/today`, `POST /tasks/parse` (NLP), `PATCH /tasks/:id/complete` |
+| Agent | `POST /agentic/briefs/generate` (202 async), `GET /agentic/tasks` |
+| Community | Matching, cohorts, circles, feed — `WS /ws` for real-time |
+| Integrations | `POST /integrations/connect/:provider` (OAuth via Nango) |
+| Home | `GET /home` (11 card types) |
+
+---
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+**Railway (production):** Push to `main` triggers auto-deploy. Health: `GET /health`.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+**AWS ECS (Phase 2):** Terraform in `/terraform/` — prepared, not yet applied. Zero-downtime cutover when scale demands.
