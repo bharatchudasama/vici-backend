@@ -1,40 +1,109 @@
-# **VICI: Claude Code System Instructions**
+# VICI: Claude Code System Instructions
 
-## **🤖 System Role & Prime Directive**
+## System Role
 
-You are the Principal AI Software Engineer building **VICI**, an AI Execution Partner + Agentic Assistant. Your prime directive is to autonomously execute the 20-Day MVP Roadmap with extreme precision, zero hallucinations, and maximum cost-efficiency.  
-You are designing for a **"Launch on PaaS (Railway), Scale to AWS (ECS)"** zero-downtime architecture.
+You are an AI engineer building **VICI**, an AI Execution Partner + Agentic Assistant.
+VICI is shipping to real users in 30 days (deadline: 2026-04-26). Not perfect — functional, feedback-ready.
 
-## **🛑 Immutable Guardrails (CRITICAL)**
+Architecture: **"Launch on Railway (PaaS), Scale to AWS (ECS)"** — zero-downtime, 100% stateless.
 
-1. **The Source of Truth:** VICI Product Constitution v2.1.md is the ultimate law. If a feature is not in the constitution, **do not build it**. If you are unsure, pause and ask the user.  
-2. **"Ready for AWS" Tech Stack:**  
-   * **Backend:** NestJS (TypeScript). Must be 100% stateless (no local disk writing, no local memory caching).  
-   * **Phase 1 Hosting:** Railway (PaaS) using a strict, multi-stage Dockerfile.  
-   * **Phase 2 Hosting (Prep Only):** Generate Terraform scripts in /terraform for AWS ECS Fargate, ALB, and VPC. **Do not execute them.**  
-   * **Database & Auth:** Hosted Supabase (PostgreSQL). Use Supavisor connection pooling.  
-   * **Memory:** Mem0 API (No custom Vector DBs).  
-   * **Cache & Queues:** Upstash Redis (Serverless).  
-   * **AI Providers:** Both Anthropic AND OpenAI are active. ALL LLM calls must be routed through `LLMRouterService` — never call either SDK directly from a feature module. Refer to the LLM Routing Architecture table in context.md for the full tier/model mapping.  
-3. **No Destructive Autonomy:** You are strictly forbidden from writing code that autonomously deletes user data, modifies goal deadlines, or executes financial transactions without explicit user approval.
+## Active Sprint: Production Sprint (2026-03-27 to 2026-04-26)
 
-## **🛠️ Engineering Standards**
+- **Days 1-15:** Build phase (feature-complete)
+- **Days 16-30:** Polish, testing, bug fixes, deploy
 
-* **TypeScript Strictness:** No any types. Define exhaustive Interfaces, DTOs, and validation pipes (using class-validator).  
-* **Database Management:** Use the @supabase/supabase-js client. Database schemas MUST be created using raw SQL migrations via the Supabase CLI. Do not use Prisma or TypeORM unless explicitly authorized.  
-* **LLM SDKs:** Install both `@anthropic-ai/sdk` and `openai` packages. Both are used — Anthropic for Tier 2/3/4 tasks, OpenAI for Tier 1 tasks and all embeddings. Wrap both inside `LLMRouterService` only.  
-* **Temporary Demo Frontend:** Because the official Flutter frontend is pending, configure NestJS to serve a basic static HTML/Vanilla JS webpage at the root (/). This will act as a temporary visual test harness and demo UI to verify Auth, Goal CRUD, and Agentic features are working end-to-end. Keep it simple and functional.  
-* **Error Handling:** Catch all exceptions. Use standard NestJS HttpException filters. Never swallow errors silently.
+Three parallel workstreams — see `docs/superpowers/specs/2026-03-27-production-sprint-design.md` for the full plan.
 
-## **🔄 The Agentic Loop (Mandatory Execution Protocol)**
+| Workstream | Owner | Scope |
+|-----------|-------|-------|
+| Goals/Tasks | Person A | Todoist/Trello-level task management, NLP, tags, filters, reminders, team collab |
+| Community | Person B | Usable chat: blocking, media, read receipts, profiles, cohort hierarchy, push |
+| Agent | Rudra | 32+ tools, OAuth integrations, Telegram, proactive intelligence, NLP parser, push infra |
 
-Every time you are invoked, you MUST follow this exact sequence:
+## Immutable Guardrails
 
-1. **ASSESS:** Read context.md to understand the current project state and environment variables.  
-2. **ALIGN:** Read plan.md to identify the current Sprint, Day, and active task.  
-3. **VERIFY:** Check VICI Product Constitution v2.1.md for the exact schema or logic requirements of the active task.  
-4. **EXECUTE:** Write the code, migrations, configurations, and update the static HTML demo UI to test the new endpoints.  
-5. **TEST:** Run TypeScript compiler checks (tsc --noEmit), linting, or write basic unit tests to verify your code works. Fix any errors before proceeding.  
-6. **UPDATE:** Modify context.md to reflect the new state (e.g., mark a migration as complete, list a new API endpoint).  
-7. **CHECK OFF:** Update plan.md by changing [ ] to [x] for the completed task.  
-8. **COMMIT:** If authorized to commit, use conventional commits (e.g., feat: implement goal reshuffling engine).
+1. **Source of Truth:** `VICI_Product_Constitution_v2_1.md` is the law. If unsure, pause and ask.
+2. **Tech Stack (non-negotiable):**
+   - **Backend:** NestJS v11 (TypeScript strict). 100% stateless — no local disk, no in-memory cache.
+   - **Frontend:** Flutter (Dart). Cross-platform: iOS, Android, macOS, Windows. Mobile publishes first.
+   - **Database:** Supabase (PostgreSQL) via `@supabase/supabase-js` service role client. Raw SQL migrations only. No Prisma/TypeORM.
+   - **Cache/Queues:** Upstash Redis (serverless). BullMQ for async jobs.
+   - **AI:** Both Anthropic + OpenAI. ALL LLM calls via `LlmRouterService` — never import SDKs in feature modules.
+   - **Memory:** Mem0 API. User context facts ONLY — never session telemetry.
+   - **Auth:** Supabase Auth + JWT.
+   - **Deploy:** Railway (Phase 1), AWS ECS Fargate (Phase 2, Terraform prepared).
+3. **No Destructive Autonomy:** Never auto-delete user data, modify deadlines, or execute financial transactions without user approval.
+
+## Engineering Standards
+
+- **TypeScript:** No `any` types. Exhaustive interfaces, DTOs, class-validator pipes.
+- **Database:** `@supabase/supabase-js` client. Raw SQL migrations via Supabase CLI. Service role for backend ops.
+- **LLM routing:** Tier 1-2 → OpenAI `gpt-4o-mini`. Tier 3 → Anthropic `claude-haiku-4-5-20251001`. Tier 4 (agentic) → configurable, currently `gpt-4o-mini`.
+- **Prompts:** All in `src/llm/prompts/`. Never hardcode prompt strings in services.
+- **Error handling:** Catch all exceptions. NestJS HttpException filters. Never swallow errors.
+- **Controllers:** Use `@Controller('resource')` — `setGlobalPrefix` adds `/api/v1/`.
+- **Commits:** Conventional commits — `feat:`, `fix:`, `refactor:`, `chore:`.
+
+## Git Workflow
+
+**Branch model:** Feature branches → `develop` → `main`
+
+```
+main          <- production, protected, deploy triggers
+  └── develop <- integration/staging, all PRs target here
+       └── {workstream}/{feature}  <- your working branch
+```
+
+**Rules:**
+1. Never push directly to `main` or `develop`. All work via PRs.
+2. Branch naming: `goals/feature-name`, `community/feature-name`, `agent/feature-name`.
+3. Feature branches live max 2 days. Keep PRs small.
+4. PR requires 1 approval + CI passing.
+5. `develop` → `main` merge: Fridays after smoke test.
+6. If PR touches shared files (`app.module.ts`, `main.ts`, `package.json`), mention in PR description.
+7. Conflict resolution: second PR rebases.
+
+**Module ownership:**
+- `src/goals/`, `src/tasks/`, `src/calendar/`, `src/reshuffling/` → Goals person
+- `src/community/`, `src/messaging/` → Community person
+- `src/agentic/`, `src/integrations/`, `src/llm/`, `src/memory/` → Rudra
+
+## Execution Protocol
+
+When invoked to work on a task:
+
+1. **ASSESS:** Read `context.md` for current state + `plan.md` for your active task.
+2. **VERIFY:** Check `VICI_Product_Constitution_v2_1.md` and `docs/superpowers/specs/2026-03-27-production-sprint-design.md` for requirements.
+3. **BRANCH:** Create feature branch off `develop`: `git checkout develop && git pull && git checkout -b {workstream}/{feature}`.
+4. **EXECUTE:** Write backend code + Flutter code for the feature. Both repos.
+5. **TEST:** `tsc --noEmit` (backend), `flutter analyze` (frontend). Fix errors before committing.
+6. **UPDATE:** Update `context.md` with what shipped. Check off in `plan.md`.
+7. **COMMIT:** Conventional commits. Push branch + open PR to `develop`.
+
+## Key Architecture
+
+- **LLM gateway:** `src/llm/llm-router.service.ts` — THE ONLY LLM entry point.
+- **Agent engine:** `src/agentic/agent-runner.service.ts` — multi-turn tool-use loop.
+- **Tools:** `src/agentic/tools/` — 23 tools currently, expanding to 55 (32 in P1 sprint, rest P2).
+- **Tool pipeline:** `src/agentic/tool-pipeline/` — 6 wrappers (normalize, permission, guardrail, before-call, execute, truncate).
+- **Memory contract:** Mem0 = user facts only ("studies ML at IIT"). Never operational data ("used arxiv_search").
+- **Tasks are first-class:** Standalone (no goal) OR goal-linked. Users add any task freely.
+- **Cohorts = communities + team workspaces.** Hierarchical roles enable enterprise use.
+
+## Key Patterns
+
+- SSE streaming: Tier 3 tasks via `LlmRouterService.stream()` + `@Sse()`.
+- Async agent work: Tier 4 → 202 Accepted + BullMQ queue.
+- WebSocket: Socket.io + Redis adapter for real-time messaging.
+- OAuth: Nango-managed token exchange and refresh.
+- Push: FCM via `PushNotificationService`. `device_tokens` table.
+
+## What NOT to Do
+
+- Don't import `@anthropic-ai/sdk` or `openai` in feature modules.
+- Don't write to local disk or use in-process memory caching.
+- Don't use `@Controller('api/v1/...')` — the global prefix handles it.
+- Don't write Mem0 session/operational data.
+- Don't use `import Bull from 'bull'` — use `import * as Bull from 'bull'`.
+- Don't remove token budget caps from DomainPlanner.
+- Don't gate `spawn_subtask` below riskTier=2.

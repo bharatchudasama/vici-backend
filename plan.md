@@ -1,7 +1,175 @@
-# **VICI 20-Day MVP Implementation Plan**
+# **VICI Implementation Plan**
 
-**Goal:** Ship working v0 in 20 days on Railway, 100% prepped for zero-downtime AWS ECS migration.  
+**Goal:** Ship VICI to real users. 30-day production sprint (2026-03-27 to 2026-04-26).
 **Legend:** [ ] Pending | [~] In Progress/Blocked | [x] Completed
+
+---
+
+## **🚀 Production Sprint (Days 1-30) — Three Parallel Workstreams**
+
+Full spec: `docs/superpowers/specs/2026-03-27-production-sprint-design.md`
+Git workflow: Feature branches → `develop` → `main`. See CLAUDE.md.
+
+### **Workstream: Goals/Tasks (Person A)**
+
+**Build Phase (Days 1-15):**
+
+* [ ] **Day 1: Standalone tasks + Projects**
+  * [ ] `projects` table migration (workspace containers, cohort_id link)
+  * [ ] ALTER tasks: add project_id, sort_order, DROP NOT NULL on goal_id
+  * [ ] Update DTOs + service for standalone task creation
+* [ ] **Day 2: NLP task input**
+  * [ ] `POST /tasks/parse` endpoint using `NlpParserService` (from Agent workstream)
+  * [ ] Parse natural text → structured {title, due_at, priority, tags, recurrence}
+* [ ] **Day 3: Tags system**
+  * [ ] `tags` + `entity_tags` tables migration
+  * [ ] CRUD endpoints for tags. Filter tasks by tags. Bulk tag ops
+* [ ] **Day 4: Subtask hierarchy**
+  * [ ] Tree query for indented fetch (parent_task_id + root_task_id)
+  * [ ] Progress rollup (subtask completion %). Reparent via PATCH
+* [ ] **Day 5: Filters + sort + search**
+  * [ ] Query params: status, priority, tag, assignee, due_before, q (full-text)
+  * [ ] `to_tsvector` index. Saved filter presets table
+* [ ] **Day 6: Reminders + Flutter task creation**
+  * [ ] `task_reminders` table. BullMQ scheduled jobs. Push via FCM
+  * [ ] Flutter: NLP text input bar with parsed preview. Quick-add from FAB
+* [ ] **Day 7: Comments + attachments + Flutter task detail**
+  * [ ] `task_comments` + `task_attachments` tables. Supabase Storage upload
+  * [ ] Flutter: Full task detail screen (subtasks, comments, attachments, tags)
+* [ ] **Day 8: Team collaboration + Flutter views**
+  * [ ] Projects link to cohorts. Task assignment. `task_activity_log`
+  * [ ] Flutter: List + Kanban board toggle. Drag-and-drop between columns
+* [ ] **Day 9: Conflict resolution + Flutter calendar**
+  * [ ] Optimistic locking (updated_at). 409 on stale. PATCH /tasks/bulk
+  * [ ] Flutter: Calendar view (month/week, tasks on due dates, drag to reschedule)
+* [ ] **Day 10: Recurrence engine + Flutter filters**
+  * [ ] Expand recurrence_rule JSONB. Generate next occurrence on complete
+  * [ ] Flutter: Filter bar chips, search, saved presets
+* [ ] **Day 11: Flutter project/workspace screens**
+  * [ ] Project list, project detail, member management, invite flow
+* [ ] **Day 12: Flutter team features**
+  * [ ] Assignee picker, handoff flow, activity timeline per task
+* [ ] **Day 13: Flutter reminders + recurrence UI**
+  * [ ] Reminder picker (relative/absolute). Recurrence builder. Notification permission
+* [ ] **Day 14: Flutter drag-and-drop + bulk operations**
+  * [ ] Reorder tasks. Multi-select. Bulk status/tag/assign
+* [ ] **Day 15: Flutter polish**
+  * [ ] Empty states, error recovery, optimistic UI, pull-to-refresh, pagination
+
+### **Workstream: Community/Cohort/Circles (Person B)**
+
+**Build Phase (Days 1-15):**
+
+* [ ] **Day 1: Blocking + reporting**
+  * [ ] `user_blocks` + `content_reports` tables
+  * [ ] Block filters across ALL queries: feed, matches, messages, search
+* [ ] **Day 2: Media messages**
+  * [ ] `POST /media/upload` (Supabase Storage). `message_attachments` table
+  * [ ] Support in circles + cohort channels. Thumbnails. 25MB limit
+* [ ] **Day 3: Read receipts**
+  * [ ] `message_reads` table. WebSocket `message:read` event
+  * [ ] Batch mark-read on open. Unread count per conversation
+* [ ] **Day 4: Message edit + delete + reply**
+  * [ ] Soft delete (deleted_at). Edit (edited_at). reply_to_id column
+  * [ ] Author can edit; author + admin can delete
+* [ ] **Day 5: Online presence**
+  * [ ] Redis hash for presence. WebSocket heartbeat. presence:update events
+  * [ ] Online/offline/last-seen status
+* [ ] **Day 6: Cohort hierarchy + Flutter chat upgrade**
+  * [ ] Roles: owner/admin/moderator/member. Permission matrix
+  * [ ] Flutter: Message bubbles with timestamps, delivery ticks, long-press menu
+* [ ] **Day 7: Cohort invites + Flutter media picker**
+  * [ ] `cohort_invites` table. Join requests for private cohorts. Discovery
+  * [ ] Flutter: Camera/gallery picker, file picker, upload progress, media viewer
+* [ ] **Day 8: Pin + mute + Flutter block/report UI**
+  * [ ] Pin messages (pinned_at, pinned_by). `muted_conversations` table
+  * [ ] Flutter: Block from profile/chat. Report modal. Blocked users in settings
+* [ ] **Day 9: Public profiles + Flutter profile pages**
+  * [ ] `user_profile_entries` table (education, work, project, certification)
+  * [ ] `GET /users/:id/profile`. Edit own profile endpoints
+  * [ ] Flutter: View profile (avatar, bio, profession, education, projects, goals, stats). Edit own
+* [ ] **Day 10: Push notification triggers + Flutter cohort management**
+  * [ ] Wire PushNotificationService into messages, invites, matches, mentions
+  * [ ] Flutter: Cohort settings, member list, roles, invite link, join request queue
+* [ ] **Day 11: Flutter cohort discovery**
+  * [ ] Browse public cohorts, search, category filter, join flow, create cohort
+* [ ] **Day 12: Flutter notification center**
+  * [ ] Notification list grouped by type. Tap to navigate. Mark read. Badge
+* [ ] **Day 13: Flutter presence + reply threads**
+  * [ ] Green dot on avatars. Last seen in header. Reply preview in chat
+* [ ] **Day 14: Flutter mute + notification settings**
+  * [ ] Per-conversation mute. Global notification prefs. DND schedule
+* [ ] **Day 15: Flutter polish**
+  * [ ] Empty states, error recovery, message pagination, smooth animations
+
+### **Workstream: Agent + Integrations (Rudra)**
+
+**Build Phase (Days 1-15):**
+
+* [ ] **Day 1: NLP parser + Push infrastructure**
+  * [ ] `NlpParserService.parse(text)` → structured task data (Tier 1 LLM)
+  * [ ] `PushNotificationService` (firebase-admin). `device_tokens` table
+  * [ ] `POST /devices/register` endpoint
+* [ ] **Day 2: Tavily + Perplexity + Google Maps**
+  * [ ] Swap web_search → Tavily SDK. Add perplexity_search tool
+  * [ ] Add local_search tool (Google Maps Places API)
+* [ ] **Day 3: Dynamic tool loading architecture**
+  * [ ] Tier A (always, ~20), B (task-inferred, ~10), C (discoverable via search_tools)
+  * [ ] ToolRegistryService refactor
+* [ ] **Day 4: Platform-key tools batch 1 (10 tools)**
+  * [ ] youtube_transcript, arxiv_enhanced, wikipedia, news, google_scholar
+  * [ ] patent_search, stack_overflow, weather, stock_crypto, pdf_parse
+* [ ] **Day 5: Platform-key tools batch 2 (12 tools)**
+  * [ ] translate, chart_generate, nutrition, currency, product_hunt, crunchbase
+  * [ ] url_screenshot, qr_code, kaggle, huggingface, image_generate upgrade, flashcard
+* [ ] **Day 6: Nango OAuth hub**
+  * [ ] Set up Nango. Single connect endpoint. Migrate 5 existing providers
+  * [ ] Unified IntegrationTokenService with auto-refresh
+* [ ] **Day 7: OAuth tools batch 1 (5 tools)**
+  * [ ] gmail, google_calendar, google_docs, google_sheets, slack
+* [ ] **Day 8: OAuth tools batch 2 (5 tools)**
+  * [ ] notion (write), github (write), strava (enhanced), todoist, apple_health
+* [ ] **Day 9: Integration writes + auto-verify**
+  * [ ] IntegrationWriterService. AutoVerifyService. Webhook receivers
+* [ ] **Day 10: Telegram channel**
+  * [ ] Inbound webhook → classify → BullMQ → response. user_channel_connections
+  * [ ] Proactive nudges via Telegram. Start WhatsApp Meta approval
+* [ ] **Day 11: Agent proactive intelligence**
+  * [ ] Smart daily briefs. Slip detection. Deadline warnings. Scheduled BullMQ cron
+* [ ] **Day 12: Agent chat + streaming**
+  * [ ] Multi-turn context. SSE streaming. Artifact rendering. Session resume
+* [ ] **Day 13: Security hardening**
+  * [ ] Prompt injection detection. Rate limiting. Input sanitization. Audit log
+* [ ] **Day 14: Flutter — Agent + Settings + Integrations**
+  * [ ] Agent chat with SSE + markdown. Settings screen. Integration OAuth flow. Push token
+* [ ] **Day 15: Flutter — Onboarding + cross-team**
+  * [ ] First-time user flow. Wire NLP into task creation. Wire push into messages
+
+**Polish Phase (Days 16-30) — All Workstreams:**
+
+* [ ] **Days 16-18: Tool testing**
+  * [ ] Run every tool through real scenarios per domain
+  * [ ] Update DomainPlanner briefs for new tools
+* [ ] **Days 19-20: MCP server integrations**
+  * [ ] Drop in server-github, google-maps, notion, linear, slack MCPs
+* [ ] **Days 21-22: WhatsApp + Slack channels**
+  * [ ] WhatsApp if Meta approval lands. Slack channel integration
+* [ ] **Days 23-25: E2E testing**
+  * [ ] Comprehensive test suite across all workstreams
+  * [ ] Stress test agent with 50+ diverse goals. Fix edge cases
+* [ ] **Days 26-27: Performance**
+  * [ ] Tool response times, token optimization, caching, connection pooling
+* [ ] **Days 28-29: Bug fixes**
+  * [ ] From team testing + early user feedback
+* [ ] **Day 30: Production deploy**
+  * [ ] Railway env vars verified. Health checks. develop → main merge. Monitoring
+
+---
+
+## **📋 Original 20-Day MVP Plan (Completed)**
+
+**Original goal:** Ship working v0 in 20 days on Railway, 100% prepped for AWS ECS migration.
+**Status:** All 20 days COMPLETED as of 2026-03-22.
 
 ## **🏃 Sprint 1: Foundation (Days 1-5)**
 

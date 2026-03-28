@@ -4,19 +4,30 @@
 
 ## **📍 Current Execution State**
 
-* **Active Sprint:** Flutter App + Integrations Sprint (Days 21-30). Target: v0.0 on TestFlight by April 1.
-* **Active Phase:** Day 21 — Flutter project init + auth + navigation shell + Tavily search swap. Backend APIs all ready; building the real mobile app.
-* **Current Task:** Day 21 tasks pending. Pipeline state table shipped (Day 20 overflow). React webapp is test harness only — Flutter is the product.
-* **Blockers/Errors:** None. `tsc --noEmit` → 0 errors (backend). Webapp has pre-existing TS import style warnings (non-blocking, Vite builds fine).
-* **Last Updated:** 2026-03-22
+* **Active Sprint:** Production Sprint (30 days: 2026-03-27 to 2026-04-26). Ship to real users.
+* **Active Phase:** Day 1 — Three parallel workstreams starting. See plan.md for per-workstream tasks.
+* **Team:** 3 people. Goals/Tasks (Person A), Community (Person B), Agent+Integrations (Rudra).
+* **Git workflow:** Feature branches → `develop` → `main`. See CLAUDE.md, CODEX.md, AGENTS.md.
+* **Full spec:** `docs/superpowers/specs/2026-03-27-production-sprint-design.md`
+* **Blockers/Errors:** None. `tsc --noEmit` → 0 errors (backend). Flutter app builds clean.
+* **Last Updated:** 2026-03-27
 
-### **What shipped today (Day 20 overflow, 2026-03-22):**
+### **What shipped today (2026-03-27):**
+* Production sprint planned: 3 workstreams × 15 build days + 15 polish days
+* Git workflow documented: feature branches → develop → main, CODEOWNERS, CI/CD
+* Instruction files: CLAUDE.md (updated), CODEX.md (new), AGENTS.md (updated) for backend
+* Instruction files: CLAUDE.md, CODEX.md, AGENTS.md for Flutter frontend
+* GitHub Actions CI: backend (tsc + lint + build)
+* CODEOWNERS for backend
+* GitHub setup script: `scripts/setup-github.sh`
+* plan.md updated with full 30-day production sprint checklist
+
+### **Previous milestone (Day 20 overflow, 2026-03-22):**
 * Agent search quality: DomainPlanner token cap raised 1024→4096, executor prompt self-sufficiency + search retry rules
 * Lambda sandbox constraint: prompts correctly say NO internet, mandatory web_search→web_fetch→write_file→execute_code flow
 * Pipeline state table: `pipeline_state` migration + `PipelineStateService` + `pipeline_read_state`/`pipeline_write_state` tools + auto-clear on chain completion
 * Agent-runner completion_report race condition fixed (atomic update)
 * Fitness task classifier: deterministic short-circuit for physical execution tasks (5K run → low agentic value)
-* Memory saved: agent improvements roadmap (Tavily, Perplexity, Places API), browser automation strategy (MCP-first, not browser-first)
 
 ## **✅ Completed Milestones**
 

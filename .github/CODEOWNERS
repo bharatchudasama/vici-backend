@@ -1,0 +1,30 @@
+# VICI Backend — Code Ownership
+# Each workstream owns their modules. PRs auto-assign reviewers.
+# Replace @github-username with actual GitHub handles.
+
+# Goals/Tasks workstream
+src/goals/          @goals-person
+src/tasks/          @goals-person
+src/calendar/       @goals-person
+src/reshuffling/    @goals-person
+
+# Community workstream
+src/community/      @community-person
+src/messaging/      @community-person
+
+# Agent workstream (Rudra)
+src/agentic/        @rudra
+src/integrations/   @rudra
+src/llm/            @rudra
+src/memory/         @rudra
+src/home/           @rudra
+src/analytics/      @rudra
+src/behavioral/     @rudra
+src/velocity/       @rudra
+src/personalization/ @rudra
+src/email/          @rudra
+
+# Shared — any change needs team awareness
+src/app.module.ts   @rudra @goals-person @community-person
+src/main.ts         @rudra @goals-person @community-person
+package.json        @rudra @goals-person @community-person
